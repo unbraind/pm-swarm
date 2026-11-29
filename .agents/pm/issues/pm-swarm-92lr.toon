@@ -1,11 +1,27 @@
 id: pm-swarm-92lr
 title: Release workflow retries forbidden rebase merges for 30 minutes and misdiagnoses the blocker
-description: "Tracks gh:unbraind/pm-swarm#51 (filed 2026-11-01, missed by the blind issue watch). release.yml on current main still hardcodes merge_method=rebase (line ~541) while the repository forbids rebase merges, so every release attempt collects deterministic HTTP 405 responses; the generic timeout diagnostic (~590) then attributes the 30-minute failure to missing checks/review instead of the unsupported merge method. Observed on release job 124879572560 (run 41308056337, 2026-11-01) with release PR #50 still open; the latest scheduled Daily Release run on main is that same failure. Fix: use a policy-compliant merge method (or read the allowed methods) and classify HTTP 405 as a terminal configuration error instead of retrying it."
+description: "At 071133a4c7370ab1f412b25c92ea365844b70ba4 the protected release PR retried forbidden rebase merges for 30 minutes and blamed checks or review. PR #77 replaced the local loop with shared Daily Release. This item verifies the current caller selects a compatible protected squash workflow and preserves the check, head, tree and provenance gates. Shared reconciliation after squash itself is refused is tracked by pm-swarm-zlwj."
 type: Issue
 status: open
 priority: 2
 tags[2]: "gh:unbraind/pm-swarm#51",release
 created_at: "2026-11-02T09:18:32.813Z"
-updated_at: "2026-11-02T09:18:32.813Z"
+updated_at: "2026-11-29T13:58:41.740Z"
 author: pi-glm
+comments[5]{created_at,author,text}:
+  "2026-11-29T13:28:31.792Z",codex-agent,"Historical job 124879572560 logged 83 CLEAN rebase policy refusals. The merge step ran for 30m17s. Main removed that loop in PR #77 and now delegates to pm-ops v2026.11.22, which requests a single protected squash merge bound to the candidate SHA. The repository allows squash. Replaying the old loop and testing the current delegate with synthetic data will distinguish package regressions from shared reconciliation diagnostics."
+  "2026-11-29T13:37:50.318Z",codex-agent,"An accelerated local replay of the historical loop at 071133a4c7370ab1f412b25c92ea365844b70ba4 retried three CLEAN HTTP 405 refusals with zero pending or failed checks and ended with its generic check/review timeout. The caller now uses protected squash continuation. On both the pinned adapter and pm-ops main a later probe can still label a CLEAN PR as settling if squash itself is disabled. Upstream follow-up https://github.com/unbraind/pm-ops/issues/337 is tracked by pm-swarm-zlwj."
+  "2026-11-29T13:41:53.201Z",codex-agent,"Revert proof: 15 isolated regressions failed the intended assertions. Restoring the historical package workflow or selecting canonical v2026.11.11 fails the minimum-capability contract. At the caller pin, switching squash to rebase, bypassing protection with admin, retrying a deterministic refusal, hiding its CLI diagnostic, treating pending as rejected, treating rejected as pending, bypassing required checks, ignoring the prepared head, ignoring the tree, accepting unverified registry identity, skipping pre-publication verification, or dropping npm provenance each fails the scoped acceptance suite. Lowering the branch coverage requirement from 100 to 99 fails the existing manifest test. Only disposable sources and synthetic endpoints were used; no live merge or release operation was performed."
+  "2026-11-29T13:42:58.884Z",codex-agent,"Restored pinned workflow verified with 37/37 Node caller and approval tests, 7/7 exact-tag acceptance tests and 37/37 Bun caller and approval tests. Both linked PM commands passed and the restored four-dimension coverage contract passed. Typecheck, lint, duplication and publication attestation passed. The PR changes eight files, zero of the 41 files in held PR #102. Package CLI, SDK, JSON/TOON and installed consumers expose no release-merge entry point. The PR leaves runtime delegation at its verified SHA."
+  "2026-11-29T13:58:41.740Z",codex-agent,"Local privacy and tooling gate passed 139/139 with zero skipped, including the full-depth privacy corpus and the repository identity, changelog and publication tooling fixtures. Command: node --test --test-concurrency=2 test/privacy-*.test.ts test/tooling.test.ts. Changelog regeneration matched the tracked bytes."
+files[4]{path,scope}:
+  .github/workflows/release.yml,project
+  test/release-merge-policy.acceptance.ts,project
+  test/release-workflow.test.ts,project
+  test/support/release-request-fetch.ts,project
+tests[2]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,source_ref}}:
+  node --test --test-concurrency=2 test/release-workflow.test.ts test/release-approval.test.ts,project,120,codex-agent,"2026-11-29T13:38:20.626Z",local_mutation,fix/release-merge-retry-classification
+  node --test --test-concurrency=2 --test-timeout=90000 test/release-merge-policy.acceptance.ts,project,150,codex-agent,"2026-11-29T13:38:25.019Z",local_mutation,fix/release-merge-retry-classification
+docs[1]{path,scope}:
+  docs/release-caller-rollout.md,project
 body: ""
