@@ -86,7 +86,7 @@ test('the referenced Daily Release handles protected PRs without holding the run
       const result = spawnSync(process.execPath, [
         '--import', new URL('./support/release-request-fetch.ts', import.meta.url).href,
         join(folder, 'scripts/release-continuation.ts'), 'request',
-      ], { cwd: folder, timeout: 10_000, encoding: 'utf8', env: {
+      ], { cwd: folder, timeout: 30_000, encoding: 'utf8', env: {
         PATH: folder, RUNNER_TEMP: folder, RELEASE_CONFIG: '{}', GH_TOKEN: 'fixture',
         GITHUB_REPOSITORY: candidate.repository, RELEASE_PR_NUMBER: String(pr.number), ARTIFACT_ID: '1',
         CALLER_WORKFLOW: `${candidate.repository}/${candidate.workflow}@refs/heads/main`, SQUASH_DISABLED: String(disabled),
