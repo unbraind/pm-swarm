@@ -1,0 +1,11 @@
+id: pm-swarm-zlwj
+title: Track upstream diagnosis after a refused protected squash request
+description: "pm-ops owns the release adapter. A refused squash leaves an exact-head candidate receipt; the next probe can label a CLEAN, approved PR as still settling. Reproduced at the caller pin and pm-ops main. See https://github.com/unbraind/pm-ops/issues/337. Related package issue: pm-swarm-92lr."
+type: Issue
+status: open
+priority: 2
+tags[2]: "gh:unbraind/pm-ops#337",release
+created_at: "2026-11-29T13:37:18.038Z"
+updated_at: "2026-11-29T13:37:18.038Z"
+author: codex-agent
+body: ""

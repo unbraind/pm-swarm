@@ -34,6 +34,15 @@ test('Dependabot can replace the workflow SHA and canonical tag comment together
   assert.ok(config.updates.some(update => update['package-ecosystem'] === 'github-actions' && update.directory === '/'));
 });
 
+test('the caller selects protected squash continuation with current required-check diagnostics', () => {
+  // The attestation gate verifies the SHA against this canonical tag. Older releases
+  // either polled a rebase merge or omitted the current required-check diagnosis.
+  const pin = document.getIn(['jobs', 'release', 'uses'], true);
+  assert.ok(isScalar(pin));
+  const date = /^v(\d{4}\.\d{2}\.\d{2})(?:-\d+)?$/u.exec(pin.comment?.trim() ?? '')?.[1];
+  assert.ok(date && date >= '2026.11.14', 'pm-ops v2026.11.14 introduced current protection diagnostics');
+});
+
 test('caller grants the shared transaction permissions without workflow-level privileges or secrets', () => {
   assert.deepEqual(caller.permissions, {});
   assert.deepEqual(caller.jobs.release.permissions, { contents: 'write', 'pull-requests': 'write', actions: 'write', checks: 'read', 'id-token': 'write', issues: 'write' });
