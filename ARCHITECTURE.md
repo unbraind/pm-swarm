@@ -85,7 +85,10 @@ restore removes the intent field or restores an older committed intent, retained
 native history still supplies the newest plan and final receipt. Discovery skips
 restore-entry values so an older restored field cannot mask newer compensation.
 The SDK-normalized document, including timestamps, returns to the pre-close
-version; storage spelling such as CRLF, BOM and trailing whitespace may normalize.
+version. A separate optional `byte_digest` in the immutable member plan
+records the SHA-256 of the native file at admission. Recheck it under the
+member’s first writer lock. Report the byte comparison on compensation and
+replay. CRLF, BOM and trailing whitespace may normalize in native restore.
 Successful history events and refusal evidence are retained. Existing v3 raw-digest
 fields stay in immutable signed plans, but canonical admission identity is
 reconstructed from their certified native history rather than original file bytes.

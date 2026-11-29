@@ -10,6 +10,7 @@ import type { CommandHandlerContext, ExtensionApi, FlagDefinition } from '@unbra
 import { repositoryRoot } from './workspace.ts';
 import { SharedTracker, SHARED_LAND_REFUSAL } from './shared-tracker.ts';
 import { guardItemDocument, recordItemCommit, recordActiveExtensionRead, assertPrivatePathSafe, assertSdkInstance, SettingsRefusal, updateSettings } from './settings.ts';
+import { CloseCompensation } from './close-recovery.ts';
 import { StaleFenceError } from './lease.ts';
 import { Swarm } from './swarm.ts';
 import { runWatch, watchInterval } from './watch.ts';
@@ -152,6 +153,7 @@ export async function runCommand(command: string, ctx: CommandHandlerContext): P
     try { assertPrivatePathSafe(String(error)); } catch (refusal) { error = refusal; }
     throw createPmCliExpectedError(String(error), { exitCode: error instanceof GitCommandFailure ? error.exitCode : 2, context: {
       ...(error instanceof SettingsRefusal || error instanceof DeadlockRefusal || error instanceof SchedulingRefusal || error instanceof ResourceRefusal || error instanceof ProgressRefusal ? { code: error.code, required: error.remedy } : error instanceof StaleFenceError ? { code: error.code } : {}),
+      ...(error instanceof CloseCompensation ? { details: { restored: error.restored, pending: error.pending, file_bytes: error.file_bytes } } : {}),
       ...(error instanceof SettingsRefusal && error.field !== undefined ? { field: error.field } : {}),
       recovery: { recovery_mode: 'compact', attempted_command: 'pm swarm [values withheld]', normalized_args: ['swarm', '[values withheld]'], parsed_positionals: [{ role: 'arguments', value: '[values withheld]' }], provided_fields: ['[values withheld]'] },
     } });

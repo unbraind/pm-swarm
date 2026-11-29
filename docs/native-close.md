@@ -46,8 +46,14 @@ null-token completion preserves the prior token. The intent retains
 the original request token for replay. An interrupted forward call compensates dependents before the primary,
 then returns `swarm_close_compensated`. The SDK-normalized pre-close document,
 including native timestamps, is restored with append-only compensation history.
-Recovery compares native document hashes, not raw storage bytes: equivalent CRLF,
-UTF-8 BOM and trailing whitespace/newline spellings may normalize on restore.
+The coordinator records a separate SHA-256 digest of each admitted file and
+rechecks it under the first native writer lock. Restore still uses the host's
+historical document serializer. CRLF, a UTF-8 BOM, alternate file formats and
+trailing whitespace may therefore change on restore. For each restored ID,
+`file_bytes` compares a fresh read with the admitted digest. Values are
+`exact`, `different` or `unverified` when the plan lacks a byte digest.
+Recovering the original spelling requires a copy of the original representation.
+Host support is tracked in [pm-cli#1800](https://github.com/unbraind/pm-cli/issues/1800).
 Genuine content changes still refuse. Existing v3 raw-digest plans remain readable;
 their authoritative normalized identity comes from certified admission history.
 
@@ -59,6 +65,10 @@ to replay it. An unavailable inspection never authorizes rollback or replacement
 of a committed receipt. When native intent cannot be read, recovery preserves all
 members and reports pending inspection through `swarm_compensation_partial`.
 
+If publishing or flushing the initial intent fails after native commit, close
+reconciles that intent under its current operation lease. A pre-write refusal
+retains its original diagnostic. Unavailable evidence leaves the members pending.
+
 A restored member's exact native operation receipt survives SIGKILL before the
 next progress write. Recovery skips that certified restore, records its missing
 progress and continues. The primary restores last; its native history retains
@@ -66,8 +76,13 @@ the plan even after restoring away the intent field. Retrying completed
 compensation produces no duplicate history. A newer claim generation can start
 a fresh close after the prior primary restore is verified.
 
-`swarm_compensation_partial` includes restored and pending IDs. A peer edit or
-ABA stops recovery before overwriting the peer. Storage failures retain pending
+`swarm_compensation_partial` includes restored and pending IDs and the byte
+comparison for each restored member. Recovery confirms storage barriers before
+crediting a restore. A later primary edit can leave that primary pending while
+its frozen history still identifies dependents already restored by this close.
+The CLI passes these fields to the host's structured error renderer. For a large
+domain that exceeds the host's diagnostic budget, use the SDK receipt for the
+complete member lists. A peer edit or ABA stops recovery before overwriting the peer. Storage failures retain pending
 intent for another retry. The final blocker restore holds native locks on already
 restored dependents while validating the domain. Legacy markers, unowned native
 closes, malformed intents and mismatched recovery requests still require explicit

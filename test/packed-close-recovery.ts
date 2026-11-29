@@ -20,7 +20,7 @@ await withCloseObserver((boundary)=>{
   writeFileSync(driver, `
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
-import {readFileSync} from 'node:fs';
+import {readFileSync,writeFileSync} from 'node:fs';
 import filesystem from 'node:fs/promises';
 import {syncBuiltinESMExports} from 'node:module';
 ${runtime === process.execPath ? '' : "import {mock} from 'bun:test';"}
@@ -38,10 +38,32 @@ for(const count of [1,2,3])for(let kill=0;kill<=count+1;kill++){
   const child=spawnSync(process.execPath,[process.argv[2],JSON.stringify({id,token:claim.token,kill})],{encoding:'utf8',timeout:120000});
   assert.equal(child.signal,'SIGKILL',child.stdout+child.stderr);killed++;
   for(let retry=0;retry<2;retry++){
-    await assert.rejects(shared.close(id,'Packed crash proof',claim.token),error=>error.code==='swarm_close_compensated');assert.deepEqual(bytes(),before);
+    await assert.rejects(shared.close(id,'Packed crash proof',claim.token),error=>{
+      assert.equal(error.code,'swarm_close_compensated');
+      assert.deepEqual(error.restored.toSorted(),members.toSorted());
+      assert.deepEqual(error.pending,[]);
+      assert.deepEqual(error.file_bytes,Object.fromEntries(members.map(member=>[member,'exact'])));
+      return true;
+    });assert.deepEqual(bytes(),before);
     for(const [index,path]of streams.entries())assert.ok(readFileSync(path,'utf8').startsWith(history[index]));
   }
   for(const member of members)await client.delete(member,{force:true});
+}
+{
+  const id=(await client.create({type:'Task',title:'Packed representation recovery'})).item.id;
+  const claim=await shared.start(id);
+  const dependent=(await client.create({type:'Task',title:'Packed CRLF dependent',status:'blocked',blockedBy:id,blockedReason:'Public dependency'})).item.id;
+  const path=getItemPath(root,'Task',dependent);
+  const preimage=readFileSync(path,'utf8').replaceAll('\\n','\\r\\n');
+  writeFileSync(path,preimage);
+  const child=spawnSync(process.execPath,[process.argv[2],JSON.stringify({id,token:claim.token,boundary:'closed'})],{encoding:'utf8',timeout:120000});
+  assert.equal(child.signal,'SIGKILL',child.stdout+child.stderr);
+  await assert.rejects(shared.close(id,'Packed crash proof',claim.token),error=>{
+    assert.equal(error.code,'swarm_close_compensated');
+    assert.deepEqual(error.file_bytes,{[id]:'exact',[dependent]:readFileSync(path,'utf8')===preimage?'exact':'different'});
+    return true;
+  });
+  for(const member of [id,dependent])await client.delete(member,{force:true});
 }
 let transferRefusals=0;
 for(const phase of ['applying','compensating','malformed']){

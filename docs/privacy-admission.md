@@ -355,8 +355,8 @@ Non-Git tests kill real processes at every instrumented native close and
 compensation boundary with one to three dependents. Recovery certifies the
 SDK-normalized original document and timestamps, retained audit history and no
 duplicate restores. Storage-only line endings, BOM and trailing whitespace may
-normalize during native restore. Peer edits,
-ABA histories and copied identities refuse before overwriting foreign state.
+normalize during native restore. The intent stores a digest of each admitted file. The recovery details
+contain member IDs and the byte comparison. Peer edits, ABA histories and copied identities refuse before overwriting foreign state.
 A completed receipt can return `swarm_partial_commit` when its response or
 required durability confirmation is unavailable. Retry its original author,
 note and token to verify and replay that saved receipt; an interrupted forward

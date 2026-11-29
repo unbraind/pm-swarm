@@ -16,6 +16,8 @@ test('native persisted intent validation rejects malformed plans and progress wi
     (value: CloseJournal) => { value.members.push(value.members[0]); },
     (value: CloseJournal) => { value.members[0].head.length = 0; },
     (value: CloseJournal) => { value.members[0].digest = 'wrong'; },
+    (value: CloseJournal) => { value.members[0].byte_digest = 'wrong'; },
+    (value: CloseJournal) => { Reflect.set(value.members[0], 'byte_digest', 0); },
     (value: CloseJournal) => { value.members[0].version = 0; },
     (value: CloseJournal) => { value.members[0].document_hash = 'wrong'; },
     (value: CloseJournal) => { value.post.push(value.post[0]); },
