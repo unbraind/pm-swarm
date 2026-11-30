@@ -59,6 +59,11 @@ to replay it. An unavailable inspection never authorizes rollback or replacement
 of a committed receipt. When native intent cannot be read, recovery preserves all
 members and reports pending inspection through `swarm_compensation_partial`.
 
+On retry, a visible compensation checkpoint can still be awaiting its durability
+barrier. Recovery flushes the primary item, its history and their supported parent
+directories before retiring proofs or advancing to another member. If a flush
+fails, the original request can be retried without losing the checkpoint.
+
 A restored member's exact native operation receipt survives SIGKILL before the
 next progress write. Recovery skips that certified restore, records its missing
 progress and continues. The primary restores last; its native history retains

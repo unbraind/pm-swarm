@@ -2,17 +2,19 @@ id: pm-swarm-durable-compensation
 title: Resume durable native close compensation across dependents
 description: "Persist native-field compensation identity, complete member/post-close heads and restored progress before reverse lifecycle restoration. Recover lost native restore returns without duplicate restores; refuse peer edits with restored/pending receipts and retain append-only audit history."
 type: Issue
-status: open
+status: in_progress
 priority: 2
 tags[3]: compensation,durability,"gh:unbraind/pm-swarm#32"
 created_at: "2026-10-27T18:09:19.394Z"
-updated_at: "2026-11-23T12:19:36.481Z"
+updated_at: "2026-11-30T07:03:56.600Z"
+assignee: codex-agent
+claim_principal: codex-agent
 author: codex-agent
 acceptance_criteria: "Persist a unique compensation_id and complete immutable member/preimage/history-head domain before any restore; fsync journal checkpoints and parent-directory updates; bind every native restore to that compensation identity and exact target; durably checkpoint restored members; recover without classifying own progress as a peer; preserve peer edits and report typed restored/pending lists; real-process SIGKILL after each restore 0..N with 1-3 dependents converges to exact pre-close item bytes while retaining audit history; peer edit between restores and copied marker tests preserve foreign mutations; packed npm and Bun consumers, docs, focused revert proofs and full CI gates."
 parent: pm-swarm-y972
 dependencies[1]{id,kind,created_at,author,source_kind,author_source}:
   pm-swarm-durable-close-recovery,related,"2026-10-27T20:13:20.515Z",codex-agent,"cli:update:dep",detected
-comments[8]{created_at,author,text}:
+comments[14]{created_at,author,text}:
   "2026-10-27T18:43:49.460Z",codex-agent,"Current PR deliberately performs zero dependent restores. Native close, auto-unblocking and warnings remain core-owned; only primary-only compensation can resume automatically. This follow-up owns the unique member compensation identity, complete domain and durable per-member checkpoints. The acceptance requires the full after-each-member SIGKILL matrix; the current pre-restore SIGKILL preservation tests are not claimed as that expanded recovery evidence. Pinned SDK remains the version adopted from main."
   "2026-11-02T09:18:34.227Z",pi-glm,"Triage 2026-11-02 (missed-watch sweep): still valid and correctly tracked here as the narrower member-progress subtask of gh:unbraind/pm-swarm#34's owner (pm-swarm-durable-close-recovery). PR #24 merged the reduced design (fresh native close only; journal replay refuses swarm_close_recovery_unsupported), so the durable per-member compensation/resume protocol this item owns remains undelivered. No duplicate item created."
   "2026-11-06T09:12:51.945Z",codex-sol,"Read the complete linked issues and current implementation. Verify the existing handoff successor guard with real processes; implement native-history-bound durable close intent and per-member recovery through the pinned SDK, with crash and peer-interleaving regressions. No SDK dependency bump or release workflow change planned."
@@ -21,11 +23,35 @@ comments[8]{created_at,author,text}:
   "2026-11-14T09:01:50.027Z",codex-sweep-1114,"2026-11-14 sweep: returned idle or paused work to open; no agent is actively working this item. Delivered slices: https://github.com/unbraind/pm-swarm/pull/65 merged 2026-11-11T09:10:50Z; merge SHA bb72f4fa6f2c30ab6b53a125aa3b1f0fc4f26b38; PR head 2378e884184d40299eede0b73f3ee276b9b0fae2. Delivered: Durable reverse compensation checkpoints every dependent member, recovers lost returns and SIGKILL boundaries, preserves peer edits and append-only history across packed npm/Bun consumers. Green at that head: test (22), codeql, test (26), CodeQL. Other check outcomes: enable-auto-merge: SKIPPED; cubic · AI code reviewer: NEUTRAL; CodeRabbit: SKIPPED; Sourcery review: SKIPPED (not counted as green). Linked GitHub issue https://github.com/unbraind/pm-swarm/issues/32 is still OPEN; remaining: resolve and verify its outstanding acceptance before closure."
   "2026-11-22T23:50:47.450Z",codex-agent,Returned to open after verifying no claim or commit in the last three days. Remaining acceptance is still tracked here.
   "2026-11-23T12:19:36.480Z","harness:claude-code","Release attribution decision (2026-11-23): partial work for this item shipped in v2026.11.11 via #65 (merged 2026-11-11T09:10:50Z). That release's published GitHub and npm notes are unchanged. The remaining acceptance depends on open #34 (real-process crash harness), so the item is not delivered and, being idle, returns to open; in_progress is reserved for active work. Because the generated CHANGELOG.md renders only closed and in_progress items, this entry leaves the regenerated 2026.11.11 section until the item closes, and then it is attributed to its delivering release."
-files[4]{path,scope}:
+  "2026-11-29T20:02:01.352Z",codex-agent,Checking actual member byte identity and pre-restore durability on retry against main. The existing canonical SIGKILL and peer suites remain controls. The pinned native restore serializes a historical document; byte-exact native publication is tracked separately in unbraind/pm-cli#1800.
+  "2026-11-29T20:06:22.982Z",codex-agent,"Reproduced on main 3748b63. Killing the worker at compensation_native (zero restored) or progress_native (one restored) with one dependent, then failing the primary flush on retry, allowed item or history bytes to change in both cases. A separate real-process control restored a 461-byte CRLF dependent as 446 LF bytes with its original audit prefix. Cross-component follow-up unbraind/pm-cli#1800 and package integration item pm-swarm-ubbl already exist. PR #111 covers digest admission and structured CLI progress. This independent change reestablishes the durable checkpoint before recovery advances."
+  "2026-11-29T20:10:44.771Z",codex-agent,"Fresh compensation already flushes saveJournal. On a recovered compensating phase, explicitly flush the primary item, native history and supported parent directories after inspecting the domain and before retiring any proofs or advancing members. The focused fixed control passed both previously failing one-dependent boundaries. A SIGKILL matrix now varies persisted progress from zero through all dependent restores and checks the proof cache, item bytes and append-only audit streams."
+  "2026-11-29T20:21:26.147Z",codex-agent,"Behavioral revert: in a disposable copy, restoreClose without the resumed checkpoint flush still returned a typed partial but advanced native bytes after SIGKILL at both the zero-restore header and first progress commit. The two leaves and their parent failed (0/3). With the fix the pinned pm linked run passed 1/1, reporting 12/12 test results: 9 real-process cases across 1, 2 and 3 dependents and their 3 parents. It verified file and supported directory flush failures, the unchanged proof cache and workspace audit, exact canonical pre-close item bytes, one native restore per affected member and a write-free repeated recovery."
+  "2026-11-29T21:28:06.184Z",codex-agent,"Packed install acceptance passed 7/7, with 12 native crash boundaries and 9 checkpoint outages per runtime through installed npm and Bun consumers. Both default CLI and JSON retried the original close. Rebuilding the package with just the resumed flush absent made both installed consumer regressions fail on their byte comparisons (0/2). The native-only pinned SDK control, with extensions disabled, restored 233 CRLF bytes as 222 LF bytes while preserving metadata and the history prefix. RestoreCommandOptions in the pinned sdk/lifecycle/restore declaration accepts author, message and force. There is no exact-representation argument. Reuse upstream pm-cli#1800."
+  "2026-11-30T07:03:52.793Z",codex-agent,"Continuation of this branch's session (2026-11-30): the implementer session was interrupted before commit and push. Re-verified the staged fix and its tests at an even main base, then ran the local gates. typecheck pass; lint pass; identity gate 0 violations; focused crash-point matrix via the pinned pm test run: 12/12 pass (9 real-process SIGKILL cases across 1-3 dependents and their parents); the full referencing suite (18 close suites, privacy sinks, 3 review suites) 276 pass / 0 fail; packed install acceptance 7/7 per runtime. One host note: the shared host's user-level npm allow-scripts setting propagates into npm-run script environments, so packed npm consumer installs need that user npm configuration disabled to run locally; bun consumers are unaffected and CI runners are unaffected. No code change was needed for it."
+files[6]{path,scope}:
   src/close-recovery.ts,project
   src/close.ts,project
+  test/close-checkpoint.test.ts,project
   test/close-recovery.test.ts,project
   test/close-resume-progress.test.ts,project
+  test/packed-close-recovery.ts,project
+tests[2]:
+  - command: node --test --test-concurrency=1 test/close-checkpoint.test.ts
+    scope: project
+    timeout_seconds: 1800
+    provenance:
+      author: codex-agent
+      created_at: "2026-11-29T20:07:29.037Z"
+      source_kind: local_mutation
+      source_ref: feat/resume-native-close-compensation
+  - command: "npm run test:install"
+    scope: project
+    provenance:
+      author: codex-agent
+      created_at: "2026-11-30T07:03:56.552Z"
+      source_kind: local_mutation
+      source_ref: feat/resume-native-close-compensation
 docs[1]{path,scope}:
   docs/native-close.md,project
 body: ""

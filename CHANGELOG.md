@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Resume durable native close compensation across dependents ([pm-swarm-durable-compensation](https://github.com/unbraind/pm-swarm/blob/main/.agents/pm/issues/pm-swarm-durable-compensation.toon))
+
 ## 2026.11.26 - 2026-11-26
 
 ### Dependencies
