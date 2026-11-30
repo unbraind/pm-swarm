@@ -135,7 +135,8 @@ its timestamps, was restored while all audit history remains. Storage-only CRLF,
 BOM and whitespace differences may normalize during native restore. New close
 intents record each member’s SHA-256 file digest. The SDK compensation error
 and CLI refusal details include `restored`, `pending` and `file_bytes`.
-Each restored ID maps to `exact`, `different` or `unverified` (older intent).
+Each restored ID maps to `exact`, `different` or `unverified` (older intent)
+based on storage checked after the final flush.
 Repeated recovery adds no duplicate restores. A new
 claim generation can then begin another completion attempt. Replay requires the
 matching native primary close entry as well as signed receipts; a peer-created

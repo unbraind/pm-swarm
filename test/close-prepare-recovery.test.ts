@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, renameSync, rmdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, rmdirSync, writeFileSync } from 'node:fs';
 import filesystem from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
-import { dirname } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { getHistoryPath, getItemPath } from '@unbrained/pm-cli/sdk';
@@ -11,24 +11,34 @@ import { withSwarmLease } from '../src/lease.ts';
 import { CLOSE_INTENT, captureCloseMember, inspectCloseMembers, parseCloseJournal, withCloseObserver } from '../src/close-journal.ts';
 import { appendCopiedClosePhase, assertCompensated, closeBytes, closeProcess, recoveryFixture } from './close-recovery-helpers.ts';
 
-/** Inject EIO only into selected fsync calls on a real native file or directory. */
-async function withFlushFailure(t: TestContext, path: string, shouldFail: (count: number) => boolean, action: () => Promise<void>): Promise<number> {
-  const open = filesystem.open; let count = 0;
+/** Interleave an independent storage action with a selected native durability barrier. */
+async function withFlushEffect(t: TestContext, path: string, effect: () => void | Promise<void>, action: () => Promise<void>): Promise<void> {
+  const open = filesystem.open;
   const probe = t.mock.method(filesystem, 'open', new Proxy(open, { async apply(fn, receiver, args: Parameters<typeof open>) {
     const handle = await Reflect.apply(fn, receiver, args);
     if (args[0] === path) {
       const sync = handle.sync.bind(handle);
       t.mock.method(handle, 'sync', async () => {
-        if (!shouldFail(count)) return sync();
-        count++;
-        throw Object.assign(new Error('Transient native flush failure'), { code: 'EIO' });
+        await effect();
+        return sync();
       });
     }
     return handle;
   } }));
   syncBuiltinESMExports();
-  try { await action(); return count; }
+  try { await action(); }
   finally { probe.mock.restore(); syncBuiltinESMExports(); }
+}
+
+/** Inject EIO only into selected fsync calls on a real native file or directory. */
+async function withFlushFailure(t: TestContext, path: string, shouldFail: (count: number) => boolean, action: () => Promise<void>): Promise<number> {
+  let count = 0;
+  await withFlushEffect(t, path, () => {
+    if (!shouldFail(count)) return;
+    count++;
+    throw Object.assign(new Error('Transient native flush failure'), { code: 'EIO' });
+  }, action);
+  return count;
 }
 
 for (const artifact of ['item', 'history', ...(process.platform === 'win32' ? [] : ['directory'])]) test(`an ordinary ${artifact} flush failure after the native intent compensates before returning`, async t => {
@@ -185,4 +195,117 @@ test('an SDK compensation receipt without physical observations labels restored 
   const receipt = new CloseCompensation(['restored-member'], ['pending-member']);
   assert.deepEqual(receipt.file_bytes, { 'restored-member': 'unverified' });
   assert.equal(receipt.code, 'swarm_compensation_partial');
+});
+
+test('an intact peer intent preserves the original pre-write refusal', async t => {
+  const { f, id, token, ids } = await recoveryFixture(t, 1);
+  const { engine } = f.shared;
+  const snapshot = await captureCloseMember(engine, id);
+  const prepared = await prepareClose(engine, id, 'Public native completion', token, snapshot);
+  await appendCopiedClosePhase(f, { ...prepared.journal, note: 'Independent peer request' });
+  const saved = closeBytes(f, ids);
+  await assert.rejects(withSwarmLease(f.pmRoot, engine.author, lease => applyClose(engine, lease, prepared)), { code: 'swarm_superseded' });
+  assert.deepEqual(closeBytes(f, ids), saved);
+});
+
+for (const route of ['complete replay', 'partial replay', 'fresh compensation', 'failed compensation'] as const) {
+  test(`${route} reports bytes observed after the last restore barrier`, async t => {
+    for (const change of ['item encoding', 'history flush encoding', 'document', 'native history'] as const) await t.test(change, async child => {
+      const { f, id, ids, token, before } = await recoveryFixture(child, 1);
+      const dependent = ids[1];
+      const path = getItemPath(f.pmRoot, 'Task', dependent);
+      const original = before.items[1];
+      const bytes = change === 'document'
+        ? original.replace('Shared work', 'Peer work')
+        : original.replaceAll('\n', '\r\n');
+      assert.notEqual(bytes, original);
+      const replay = route.endsWith('replay');
+      const complete = route === 'complete replay' || route === 'fresh compensation';
+      if (replay) {
+        const killed = closeProcess(f, id, token, { fail: 'before_commit', kill: { boundary: 'restore_native', occurrence: complete ? 2 : 1 } });
+        assert.equal(killed.signal, 'SIGKILL');
+        if (!complete) await f.client.update(id, { force: true, description: 'Independent primary progress' });
+      }
+      let armed = replay;
+      let edited = false;
+      const barrier = change === 'history flush encoding' ? getHistoryPath(f.pmRoot, dependent) : path;
+      await withFlushEffect(child, barrier, async () => {
+        if (!armed || edited) return;
+        edited = true;
+        assert.equal(readFileSync(path, 'utf8'), original);
+        if (change === 'native history') await f.client.update(dependent, { force: true, title: 'Peer work' });
+        else writeFileSync(path, bytes);
+      }, () => assert.rejects(withCloseObserver((boundary, member) => {
+        if (!replay && boundary === 'before_commit') throw new Error('Interrupt the forward close');
+        if (route === 'fresh compensation' && boundary === 'compensated') armed = true;
+        if (route === 'failed compensation' && boundary === 'before_restore' && member === id) {
+          armed = true;
+          throw new Error('Interrupt before the primary restore');
+        }
+      }, () => f.shared.close(id, 'Public native completion', token)), (error: unknown) => {
+        assert.ok(error instanceof CloseCompensation);
+        const peer = change === 'document' || change === 'native history';
+        assert.deepEqual(new Set(error.pending), new Set([...(complete ? [] : [id]), ...(peer ? [dependent] : [])]));
+        assert.deepEqual(error.file_bytes, {
+          ...(complete ? { [id]: 'exact' } : {}),
+          ...(peer ? {} : { [dependent]: 'different' }),
+        });
+        assert.deepEqual(new Set(error.restored), new Set(ids.filter(member => !error.pending.includes(member))));
+        return true;
+      }));
+      assert.equal(edited, true);
+      if (change === 'native history') assert.match(readFileSync(path, 'utf8'), /Peer work/);
+      else assert.equal(readFileSync(path, 'utf8'), bytes);
+    });
+  });
+}
+
+test('CLI preserves every pending member when a persisted intent loses its acknowledgment and history', async t => {
+  for (const state of ['missing', 'empty', 'directory', 'truncated', 'prewrite prefix']) await t.test(state, async child => {
+    const { f, id, ids, token, before } = await recoveryFixture(child, 1);
+    const stream = getHistoryPath(f.pmRoot, id);
+    const retained = stream + '.retained';
+    const entry = join(f.pmRoot, 'extensions/pm-swarm/entry.js');
+    const normal = readFileSync(entry, 'utf8');
+    const ext = new URL('../index.ts', import.meta.url).href;
+    // The real native writer persists both artifacts. This fixture extension drops the first
+    // acknowledgment only and hides or replaces its history before the caller receives it.
+    writeFileSync(entry, `
+      import base from ${JSON.stringify(ext)};
+      import { existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
+      export default { ...base, activate(api) {
+        const onWrite = hook => api.hooks.onWrite(context => {
+          const field = ${JSON.stringify(CLOSE_INTENT)};
+          const stream = ${JSON.stringify(stream)};
+          const retained = ${JSON.stringify(retained)};
+          if (context.item_id !== ${JSON.stringify(id)} || !context.after?.metadata[field] || context.before?.metadata[field]) return hook(context);
+          if (existsSync(retained)) return;
+          renameSync(stream, retained);
+          const replacement = ${JSON.stringify(state)};
+          if (replacement === 'directory') mkdirSync(stream);
+          if (replacement === 'empty') writeFileSync(stream, '');
+          if (replacement === 'truncated') writeFileSync(stream, ${JSON.stringify(before.histories[0].split('\n')[0] + '\n')});
+          if (replacement === 'prewrite prefix') writeFileSync(stream, ${JSON.stringify(before.histories[0])});
+        });
+        return base.activate({ ...api, hooks: { ...api.hooks, onWrite } });
+      }};
+    `);
+    try {
+      const result = f.cli('swarm', 'close', id, '--token', token, '--note', 'Public native completion', '--json');
+      assert.equal(result.status, 2, result.stdout + result.stderr);
+      assert.ok(existsSync(retained), result.stdout + result.stderr);
+      const persisted = readFileSync(retained, 'utf8');
+      assert.ok(persisted.startsWith(before.histories[0]));
+      assert.match(persisted.slice(before.histories[0].length), /swarm_close_intent/);
+      assert.doesNotMatch(persisted.slice(before.histories[0].length), /"op":"close"/);
+      const output = JSON.parse((result.stdout + result.stderr).trim());
+      assert.equal(output.code, 'swarm_compensation_partial');
+      assert.deepEqual(output.details, { restored: [], pending: ids, file_bytes: {} });
+    } finally {
+      writeFileSync(entry, normal);
+      if (existsSync(retained)) { rmSync(stream, { recursive: true, force: true }); renameSync(retained, stream); }
+    }
+    assert.equal(closeProcess(f, id, token).outcome?.code, 'swarm_close_compensated');
+    assertCompensated(f, ids, before);
+  });
 });

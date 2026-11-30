@@ -50,8 +50,10 @@ The coordinator records a separate SHA-256 digest of each admitted file and
 rechecks it under the first native writer lock. Restore still uses the host's
 historical document serializer. CRLF, a UTF-8 BOM, alternate file formats and
 trailing whitespace may therefore change on restore. For each restored ID,
-`file_bytes` compares a fresh read with the admitted digest. Values are
-`exact`, `different` or `unverified` when the plan lacks a byte digest.
+`file_bytes` compares the read taken after the final storage barriers with the
+admitted digest. Recovery rechecks the normalized document and native history
+head before crediting that member. Values are `exact`, `different` or
+`unverified` when the plan lacks a byte digest.
 Recovering the original spelling requires a copy of the original representation.
 Host support is tracked in [pm-cli#1800](https://github.com/unbraind/pm-cli/issues/1800).
 Genuine content changes still refuse. Existing v3 raw-digest plans remain readable;
@@ -65,9 +67,11 @@ to replay it. An unavailable inspection never authorizes rollback or replacement
 of a committed receipt. When native intent cannot be read, recovery preserves all
 members and reports pending inspection through `swarm_compensation_partial`.
 
-If publishing or flushing the initial intent fails after native commit, close
-reconciles that intent under its current operation lease. A pre-write refusal
-retains its original diagnostic. Unavailable evidence leaves the members pending.
+If publishing or flushing the initial intent loses its acknowledgment, close
+reconciles that intent under its current operation lease. Close checks the
+admitted history prefix and current item before returning the original failure.
+Missing or truncated history and an intent visible only on the item leave the
+planned members pending until their native history is available.
 
 A restored member's exact native operation receipt survives SIGKILL before the
 next progress write. Recovery skips that certified restore, records its missing

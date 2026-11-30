@@ -5,8 +5,8 @@ import { acquireLockLease, indexBlockedByIds, deriveMutationTransactionId, runWi
 import type { Swarm } from './swarm.ts';
 import type { Lease } from './lease.ts';
 import { commitItemMutation, commitMutation, SettingsRefusal } from './settings.ts';
-import type { CloseInspection, CloseJournal, CloseMember } from './close-journal.ts';
-import { CLOSE_INTENT, captureCloseMember, closeBoundary, closeEpisode, closePlanIdentity, discoverCloseJournal, inspectCloseMember, inspectCloseMembers, locateCloseMember, parseCloseJournal, syncCloseMember } from './close-journal.ts';
+import type { CloseFileBytes, CloseInspection, CloseJournal, CloseMember } from './close-journal.ts';
+import { CLOSE_INTENT, captureCloseMember, closeBoundary, closeEpisode, closePlanIdentity, confirmCloseRestore, discoverCloseJournal, hasPublishedCloseIntent, inspectCloseMember, inspectCloseMembers, locateCloseMember, parseCloseJournal, syncCloseMember } from './close-journal.ts';
 import { loadCloseProposals, recordCloseProposal, retireCloseProposals, signCloseResult, validCloseResult } from './close-proofs.ts';
 
 /** Typed recovery outcome retains member-level progress without exposing documents or storage coordinates. */
@@ -16,42 +16,44 @@ export class CloseCompensation extends SettingsRefusal {
   /** Members still needing restoration or explicit peer reconciliation. */
   readonly pending: string[];
   /** Observed physical identity of each certified native restoration. */
-  readonly file_bytes: Record<string, NonNullable<CloseInspection['file_bytes']>>;
+  readonly file_bytes: Record<string, CloseFileBytes>;
   /** Distinguish complete rollback from a peer-preserving partial compensation. */
-  constructor(restored: string[], pending: string[], states: ReadonlyMap<string, CloseInspection> = new Map()) {
+  constructor(restored: string[], pending: string[], bytes: ReadonlyMap<string, CloseFileBytes> = new Map()) {
     super(pending.length === 0 ? 'swarm_close_compensated' : 'swarm_compensation_partial', pending.length === 0
       ? `The interrupted close was compensated. Restored members: ${restored.join(', ')}. Native audit history is retained; start a new claim generation before closing again.`
       : `Compensation is incomplete. Restored members: ${restored.join(', ') || 'none'}. Pending members: ${pending.join(', ')}. Inspect native history and storage for the pending members before retrying.`, 'close');
     this.restored = restored; this.pending = pending;
-    this.file_bytes = Object.fromEntries(restored.map(id => [id, states.get(id)?.file_bytes ?? 'unverified']));
+    this.file_bytes = Object.fromEntries(restored.map(id => [id, bytes.get(id) ?? 'unverified']));
   }
 }
 /** Persist progress through the bound SDK, guarded by the exact checked native revision. */
-async function saveJournal(engine: Swarm, lease: Lease, journal: CloseJournal, primary: CloseInspection, observed?: () => void): Promise<void> {
+async function saveJournal(engine: Swarm, lease: Lease, journal: CloseJournal, primary: Pick<CloseInspection, 'item' | 'history'>, observed?: () => void): Promise<void> {
   const completed = journal.phase === 'committed';
   const options = { author: engine.author, force: true, field: [`${CLOSE_INTENT}=${JSON.stringify(journal)}`, ...(completed && journal.token !== null ? [`swarm_token=${BigInt(journal.token) + 1n}`] : [])], ...(completed ? { unset: ['swarm_handoff', 'swarm_claimed_at'] } : {}), message: 'Swarm close recovery progress' };
   const boundary = journal.phase === 'applying' ? 'intent_native' : journal.phase === 'committed' ? 'commit_native' : journal.restored.length > 0 ? 'progress_native' : 'compensation_native';
   await lease.write(() => runWithAgentSessionContext({ episode: { id: closeEpisode(journal, 'journal', journal) } }, () => commitItemMutation({ id: journal.id, item: primary.item, options }, admitted => engine.client.update(admitted.id, admitted.options), { history: primary.history, beforeWrite: journal.phase === 'applying' ? async () => { await locateCloseMember(engine, journal.id, journal.members[0].byte_digest); } : undefined, onCommitted: () => { observed?.(); closeBoundary(boundary, journal.id); } })), { announce: false });
   await syncCloseMember(engine, journal.id);
 }
-/** Confirm storage barriers for every native restore credited in a complete or partial receipt. */
-async function compensationReceipt(engine: Swarm, states: ReadonlyMap<string, CloseInspection>, pending: string[]): Promise<CloseCompensation> {
-  const restored: string[] = [];
-  for (const [id, state] of states) {
-    if (pending.includes(id)) continue;
+/** Credit every restoration only from its post-barrier history, document and file observation. */
+async function compensationReceipt(engine: Swarm, journal: CloseJournal, states: ReadonlyMap<string, CloseInspection>, pending: string[]): Promise<CloseCompensation> {
+  const restored = new Map<string, CloseFileBytes>();
+  for (const member of journal.members) {
+    const { id } = member;
+    const state = states.get(id);
+    if (state === undefined || pending.includes(id)) continue;
     if (!state.restored) {
       if (state.changed) pending.push(id);
       continue;
     }
-    try { await syncCloseMember(engine, id); restored.push(id); } catch { pending.push(id); }
+    try { restored.set(id, await confirmCloseRestore(engine, member, state)); } catch { pending.push(id); }
   }
-  return new CloseCompensation(restored, pending, states);
+  return new CloseCompensation([...restored.keys()], pending, restored);
 }
 /** Check every member before a recovery write; retain exact certified heads for the actual native lock. */
 async function inspectDomain(engine: Swarm, journal: CloseJournal): Promise<Map<string, CloseInspection>> {
   const { states, pending, failures } = await inspectCloseMembers(engine, journal);
   if (pending.length > 0) {
-    const outcome = await compensationReceipt(engine, states, pending);
+    const outcome = await compensationReceipt(engine, journal, states, pending);
     throw failures.length > 0 ? retainFailureCause(outcome, failures[0]) : outcome;
   }
   return states;
@@ -70,7 +72,7 @@ async function restoreClose(engine: Swarm, lease: Lease, journal: CloseJournal):
   const primary = states.get(journal.id)!;
   // The checked native head also fences a completion appended after discovery but before inspection.
   if (primary.item[CLOSE_INTENT] !== undefined) assertUncommittedClose(parseCloseJournal(engine, primary.item[CLOSE_INTENT]));
-  if (primary.restored) throw await compensationReceipt(engine, states, []);
+  if (primary.restored) throw await compensationReceipt(engine, journal, states, []);
   if (journal.phase !== 'compensating') {
     journal = { ...journal, phase: 'compensating', post: [...states].filter(([, state]) => state.changed).map(([id, state]) => ({ id, head: state.history })), restored: [] };
     await saveJournal(engine, lease, journal, primary);
@@ -83,7 +85,7 @@ async function restoreClose(engine: Swarm, lease: Lease, journal: CloseJournal):
     states = await inspectDomain(engine, journal);
     const state = states.get(member.id)!;
     if (state.restored) {
-      await syncCloseMember(engine, member.id);
+      await confirmCloseRestore(engine, member, state);
       if (member.id !== journal.id && !journal.restored.includes(member.id)) {
         journal = { ...journal, restored: [...journal.restored, member.id] };
         await saveJournal(engine, lease, journal, states.get(journal.id)!);
@@ -118,24 +120,35 @@ async function restoreClose(engine: Swarm, lease: Lease, journal: CloseJournal):
   }
   states = await inspectDomain(engine, journal);
   closeBoundary('compensated', journal.id);
-  throw await compensationReceipt(engine, states, []);
+  throw await compensationReceipt(engine, journal, states, []);
+}
+/** Require the same durable plan before crediting any recovery progress. */
+async function requireOwnedCloseJournal(engine: Swarm, journal: CloseJournal): Promise<CloseJournal> {
+  const latest = await discoverCloseJournal(engine, journal.id, undefined, journal.members[0].head);
+  if (latest === undefined || closePlanIdentity(latest) !== closePlanIdentity(journal)) throw new CloseCompensation([], journal.members.map(member => member.id));
+  assertUncommittedClose(latest);
+  return latest;
+}
+/** Durable completion and typed compensation outcomes already have an authoritative classification. */
+function isCloseRecoveryOutcome(error: unknown): boolean {
+  return error instanceof CloseCompensation || error instanceof SettingsRefusal && error.code === 'swarm_partial_commit';
 }
 /** Convert storage and locked-CAS failures to truthful partial member receipts, retaining recoverable intent. */
 export async function compensateClose(engine: Swarm, lease: Lease, journal: CloseJournal): Promise<never> {
   try {
     // A stale in-memory phase or unavailable read must never authorize rollback over native completion.
-    const latest = await discoverCloseJournal(engine, journal.id, undefined);
-    if (latest === undefined || closePlanIdentity(latest) !== closePlanIdentity(journal)) throw new CloseCompensation([], journal.members.map(member => member.id));
-    journal = latest; assertUncommittedClose(journal);
+    journal = await requireOwnedCloseJournal(engine, journal);
     closeBoundary('recovery_intent', journal.id);
     return await restoreClose(engine, lease, journal);
   }
   catch (error) {
-    if (error instanceof SettingsRefusal && error.code === 'swarm_partial_commit') throw error;
-    if (error instanceof CloseCompensation) throw error;
-    let latest: CloseJournal | undefined;
-    try { latest = await discoverCloseJournal(engine, journal.id, undefined); } catch { /* Preserve the original immutable plan when history is unavailable. */ }
-    if (latest !== undefined && closePlanIdentity(latest) === closePlanIdentity(journal)) { journal = latest; assertUncommittedClose(journal); }
+    if (isCloseRecoveryOutcome(error)) throw error;
+    // A transient history read can fail even after completion. Recheck before returning pending.
+    try { journal = await requireOwnedCloseJournal(engine, journal); }
+    catch (outcome) {
+      if (isCloseRecoveryOutcome(outcome)) throw retainFailureCause(outcome, error);
+      throw retainFailureCause(new CloseCompensation([], journal.members.map(member => member.id)), error);
+    }
     // Use the same native ownership checks as ordinary recovery before crediting partial progress.
     let inspected: Awaited<ReturnType<typeof inspectCloseMembers>>;
     try { inspected = await inspectCloseMembers(engine, journal); }
@@ -143,7 +156,7 @@ export async function compensateClose(engine: Swarm, lease: Lease, journal: Clos
     const { states, pending } = inspected;
     // The primary is last. Failed cleanup after its native restore still needs confirmation on retry.
     if (!pending.includes(journal.id)) pending.push(journal.id);
-    throw retainFailureCause(await compensationReceipt(engine, states, pending), error);
+    throw retainFailureCause(await compensationReceipt(engine, journal, states, pending), error);
   }
 }
 /** Immutable plan captured through native reads; native close alone decides which dependents to mutate. */
@@ -179,7 +192,7 @@ export async function replayCommittedClose(engine: Swarm, journal: CloseJournal)
 export async function replayCompensatedClose(engine: Swarm, journal: CloseJournal): Promise<never> {
   const states = await inspectDomain(engine, journal);
   if (!states.get(journal.id)!.restored) throw new CloseCompensation([], journal.members.map(member => member.id));
-  throw await compensationReceipt(engine, states, []);
+  throw await compensationReceipt(engine, journal, states, []);
 }
 /** Execute one native lifecycle and durably certify its result; ordinary failures compensate its entire domain. */
 export async function applyClose(engine: Swarm, lease: Lease, prepared: Awaited<ReturnType<typeof prepareClose>>): Promise<{ id: string; closed: true; warnings?: string[] }> {
@@ -187,7 +200,7 @@ export async function applyClose(engine: Swarm, lease: Lease, prepared: Awaited<
   const original = prepared.snapshots.get(journal.id)!;
   let intentObserved = false;
   try {
-    await saveJournal(engine, lease, journal, { item: original.item, history: original.historyHead, changed: false, restored: false, forwarded: false }, () => { intentObserved = true; });
+    await saveJournal(engine, lease, journal, { item: original.item, history: original.historyHead }, () => { intentObserved = true; });
     if (!intentObserved) throw new SettingsRefusal('swarm_close_not_committed', 'The host returned without a native intent write receipt. Reconcile its native history before closing.', 'close');
     closeBoundary('intent', journal.id);
     const primary = await inspectCloseMember(engine, journal, journal.members[0]);
@@ -217,12 +230,11 @@ export async function applyClose(engine: Swarm, lease: Lease, prepared: Awaited<
     return { id: journal.id, closed: true, ...(journal.warnings!.length > 0 ? { warnings: journal.warnings } : {}) };
   } catch (failure) {
     if (!intentObserved) {
-      // The intent update or its flush can lose its return. Preserve pre-write refusals
-      // unless native history proves this invocation actually installed its plan.
-      let saved: CloseJournal | undefined;
-      try { saved = await discoverCloseJournal(engine, journal.id, undefined); }
+      // A lost return requires positive evidence for either publication or absence.
+      let published: boolean;
+      try { published = await hasPublishedCloseIntent(engine, journal); }
       catch (inspection) { throw retainFailureCause(new CloseCompensation([], journal.members.map(member => member.id)), inspection); }
-      if (saved === undefined || closePlanIdentity(saved) !== closePlanIdentity(journal)) throw failure;
+      if (!published) throw failure;
     }
     return compensateClose(engine, lease, journal).catch((outcome: unknown) => { throw retainFailureCause(outcome, failure); });
   }

@@ -95,9 +95,10 @@ export async function captureCloseMember(engine: Swarm, id: string, admit = true
   return { ...snapshot, member };
 }
 /** Find the latest intent even when the final primary restore has removed its field. */
-export async function discoverCloseJournal(engine: Swarm, id: string, current: unknown): Promise<CloseJournal | undefined> {
+export async function discoverCloseJournal(engine: Swarm, id: string, current: unknown, admitted?: ItemHistoryHead): Promise<CloseJournal | undefined> {
   const present = current === undefined ? undefined : parseCloseJournal(engine, current);
   const history = await readHistoryEntries(getHistoryPath(engine.pmRoot, id), id);
+  if (history.length === 0 || admitted !== undefined && hashHistoryStream(history.slice(0, admitted.length)) !== admitted.hash) throw unavailableCloseHistory();
   let latestVersion: number | undefined;
   for (let index = history.length - 1; index >= 0; index--) {
     const entry = history[index];
@@ -110,8 +111,33 @@ export async function discoverCloseJournal(engine: Swarm, id: string, current: u
   }
   return present;
 }
+/** Refuse to infer anything about an intent from an unavailable native audit stream. */
+function unavailableCloseHistory(): SettingsRefusal {
+  return new SettingsRefusal('swarm_close_recovery_unsupported', 'Native close history is incomplete. Preserve the current item and recover its history before retrying.', 'close');
+}
+/** Confirm publication from history, treating an item-only intent as unresolved evidence. */
+export async function hasPublishedCloseIntent(engine: Swarm, journal: CloseJournal): Promise<boolean> {
+  const saved = await discoverCloseJournal(engine, journal.id, undefined, journal.members[0].head);
+  const identity = closePlanIdentity(journal);
+  if (saved !== undefined && closePlanIdentity(saved) === identity) return true;
+  const { located, settings } = await locateCloseMember(engine, journal.id);
+  const { document } = await readLocatedItem(located, { schema: settings.schema });
+  const live = document.metadata[CLOSE_INTENT];
+  if (live !== undefined && closePlanIdentity(parseCloseJournal(engine, live)) === identity) throw unavailableCloseHistory();
+  return false;
+}
+/** Physical file identity observed after confirming a native restoration. */
+export type CloseFileBytes = 'exact' | 'different' | 'unverified';
 /** Checked current member, including independently certified completed restoration. */
-export interface CloseInspection { item: Record<string, unknown>; history: ItemHistoryHead; changed: boolean; restored: boolean; forwarded: boolean; file_bytes?: 'exact' | 'different' | 'unverified' }
+export interface CloseInspection { item: Record<string, unknown>; history: ItemHistoryHead; document_digest: string; changed: boolean; restored: boolean; forwarded: boolean }
+/** Flush the restoration, then check that its native head and normalized document still match. */
+export async function confirmCloseRestore(engine: Swarm, member: CloseMember, state: CloseInspection): Promise<CloseFileBytes> {
+  await syncCloseMember(engine, member.id);
+  const live = await memberDigests(engine, member.id);
+  await assertItemHistoryHead(engine.pmRoot, member.id, state.history);
+  if (live.document !== state.document_digest) throw new SettingsRefusal('swarm_document_changed', 'The restored lifecycle member changed during durability confirmation. Preserve the peer document for inspection.', 'document');
+  return member.byte_digest === undefined ? 'unverified' : live.bytes === member.byte_digest ? 'exact' : 'different';
+}
 /** Verify an uninterrupted native receipt chain; copied prose, author equality and ABA never suffice. */
 async function inspectMember(engine: Swarm, journal: CloseJournal, member: CloseMember, proofs: readonly SignedCloseProposal[], through?: number): Promise<CloseInspection> {
   // A committed dependent is certified at its saved post-head, or its pre-head if untouched.
@@ -171,9 +197,8 @@ async function inspectMember(engine: Swarm, journal: CloseJournal, member: Close
   const admitted = replayToCanonicalItemDocument(replayHistoryToTarget(entries, member.head.length - 1), { schema });
   const live = through === undefined && (restored || !changed) ? await memberDigests(engine, member.id) : undefined;
   if (documentFingerprint(snapshot.item) !== documentFingerprint({ ...view.document.metadata, body: view.document.body }) || live !== undefined && live.document !== hashDocument(admitted)) throw foreign();
-  const file_bytes = live === undefined || member.byte_digest === undefined ? 'unverified' : live.bytes === member.byte_digest ? 'exact' : 'different';
-  if (!changed && file_bytes === 'different') throw foreign();
-  return { item: snapshot.item, history: snapshot.historyHead, changed, restored, forwarded, file_bytes };
+  if (!changed && live !== undefined && member.byte_digest !== undefined && live.bytes !== member.byte_digest) throw foreign();
+  return { item: snapshot.item, history: snapshot.historyHead, document_digest: hashDocument(view.document), changed, restored, forwarded };
 }
 /** Verify one member with a freshly authenticated native proposal snapshot. */
 export async function inspectCloseMember(engine: Swarm, journal: CloseJournal, member: CloseMember, through?: number): Promise<CloseInspection> {
