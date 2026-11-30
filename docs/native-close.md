@@ -73,6 +73,11 @@ admitted history prefix and current item before returning the original failure.
 Missing or truncated history and an intent visible only on the item leave the
 planned members pending until their native history is available.
 
+On retry, a visible compensation checkpoint can still be awaiting its durability
+barrier. Recovery flushes the primary item, its history and their supported parent
+directories before retiring proofs or advancing to another member. If a flush
+fails, the original request can be retried without losing the checkpoint.
+
 A restored member's exact native operation receipt survives SIGKILL before the
 next progress write. Recovery skips that certified restore, records its missing
 progress and continues. The primary restores last; its native history retains

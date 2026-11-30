@@ -76,6 +76,9 @@ async function restoreClose(engine: Swarm, lease: Lease, journal: CloseJournal):
   if (journal.phase !== 'compensating') {
     journal = { ...journal, phase: 'compensating', post: [...states].filter(([, state]) => state.changed).map(([id, state]) => ({ id, head: state.history })), restored: [] };
     await saveJournal(engine, lease, journal, primary);
+  } else {
+    // The prior writer may have died after the native checkpoint commit and before its flush.
+    await syncCloseMember(engine, journal.id);
   }
   await retireCloseProposals(engine, journal); closeBoundary('proofs_retired', journal.id);
   closeBoundary('compensating', journal.id);
