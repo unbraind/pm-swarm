@@ -52,7 +52,7 @@ async function assertSettled(fixture: Fixture): Promise<void> {
 async function recoverVariant(t: Parameters<typeof recoveryFixture>[0], variant: typeof VARIANTS[number], primary = false) {
   const fixture = await recoveryFixture(t, 1); const { f, id, token, ids } = fixture;
   await variantFile(fixture, variant, primary ? id : ids[1]);
-  const before = await documents(fixture); const histories = closeBytes(f, ids).histories;
+  const before = await documents(fixture); const preclose = closeBytes(f, ids);
   const killed = closeProcess(f, id, token, { kill: { boundary: 'closed' } });
   assert.equal(killed.signal, 'SIGKILL', killed.stdout + killed.stderr);
   assert.equal((await f.client.get(id)).item.status, 'closed');
@@ -60,7 +60,10 @@ async function recoverVariant(t: Parameters<typeof recoveryFixture>[0], variant:
   assert.equal(recovered.outcome?.code, 'swarm_close_compensated', recovered.stdout + recovered.stderr);
   assert.notEqual((await f.client.get(id)).item.status, 'closed', 'the primary must not remain stranded');
   assert.deepEqual(await documents(fixture), before, 'native content and timestamps restore exactly');
-  for (const [index, history] of closeBytes(f, ids).histories.entries()) assert.ok(history.startsWith(histories[index]));
+  const after = closeBytes(f, ids);
+  const expected = Object.fromEntries(ids.map((member, index) => [member, after.items[index] === preclose.items[index] ? 'exact' : 'different']));
+  assert.deepEqual(recovered.outcome?.file_bytes, expected);
+  for (const [index, history] of closeBytes(f, ids).histories.entries()) assert.ok(history.startsWith(preclose.histories[index]));
   await assertSettled(fixture);
 }
 
@@ -79,7 +82,9 @@ test('every admission and live member digest equals the SDK document identity ac
   for (const variant of VARIANTS) for (const [index, id] of ids.entries()) {
     writeFileSync(getItemPath(f.pmRoot, 'Task', id), originals[index]);
     await variantFile(fixture, variant, id);
-    assert.equal((await captureCloseMember(f.shared.engine, id)).member.digest, expected[index]);
+    const { member } = await captureCloseMember(f.shared.engine, id);
+    assert.equal(member.digest, expected[index]);
+    assert.equal(member.byte_digest, createHash('sha256').update(readFileSync(getItemPath(f.pmRoot, 'Task', id))).digest('hex'));
     assert.equal(await memberDigest(f.shared.engine, id), expected[index]);
   }
 });
@@ -89,11 +94,13 @@ test('legacy v3 raw admission digests recover through their certified canonical 
   await variantFile(fixture, VARIANTS.at(-1)!); const before = await documents(fixture);
   const prepared = await prepareClose(f.shared.engine, id, 'Public native completion', token, await captureCloseMember(f.shared.engine, id));
   // This is the exact admission field emitted by the previous v3 implementation, not a repaired receipt.
-  prepared.journal.members = prepared.journal.members.map(member => ({ ...member, digest: createHash('sha256').update(readFileSync(getItemPath(f.pmRoot, 'Task', member.id))).digest('hex') }));
+  prepared.journal.members = prepared.journal.members.map(({ byte_digest: _absent, ...member }) => ({ ...member, digest: createHash('sha256').update(readFileSync(getItemPath(f.pmRoot, 'Task', member.id))).digest('hex') }));
   await assert.rejects(withSwarmLease(f.pmRoot, f.shared.engine.author, lease => withCloseObserver(boundary => {
     if (boundary === 'closed') throw new Error('Interrupted legacy native close');
   }, () => applyClose(f.shared.engine, lease, prepared))), { code: 'swarm_close_compensated' });
   assert.deepEqual(await documents(fixture), before);
+  const retry = closeProcess(f, id, token);
+  assert.deepEqual(retry.outcome?.file_bytes, Object.fromEntries(fixture.ids.map(member => [member, 'unverified'])));
   await assertSettled(fixture);
 });
 
@@ -119,13 +126,16 @@ test('native digest and compensation honor the located JSON Markdown format insi
   const settings = await readSettings(f.pmRoot);
   writeFileSync(path, `${serializeItemDocument(before[1], { format: 'json_markdown', schema: settings.schema }).replaceAll('\n', '\r\n')}\r\n`);
   unlinkSync(getItemPath(f.pmRoot, 'Task', dependent));
+  const original = readFileSync(path);
   assert.equal((await f.client.get(dependent)).item.status, 'blocked');
   assert.equal(await memberDigest(f.shared.engine, dependent), hashDocument(before[1]));
   assert.equal(closeProcess(f, id, token, { kill: { boundary: 'closed' } }).signal, 'SIGKILL');
-  assert.equal(closeProcess(f, id, token).outcome?.code, 'swarm_close_compensated');
+  const recovery = closeProcess(f, id, token).outcome;
+  assert.equal(recovery?.code, 'swarm_close_compensated');
   assert.deepEqual(await documents(fixture), before);
   const restored = await locateItem(f.pmRoot, dependent, settings.id_prefix, settings.item_format, resolveItemTypeRegistry(settings).type_to_folder);
   assert.ok(restored); const restoredPath = restored.itemPath;
+  assert.equal(recovery.file_bytes?.[dependent], original.equals(readFileSync(restoredPath)) ? 'exact' : 'different');
   const bytes = readFileSync(restoredPath, 'utf8'); const historyPath = getHistoryPath(f.pmRoot, dependent);
   const history = readFileSync(historyPath, 'utf8');
   await assert.rejects(f.shared.close(id, 'Public native completion', token), { code: 'swarm_close_compensated' });

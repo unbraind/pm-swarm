@@ -19,6 +19,6 @@ try {
   }, () => new SharedTracker(new Swarm(input.repo, input.pmRoot, client, author)).close(input.id, input.note ?? 'Public native completion', input.token));
   process.stdout.write(`${JSON.stringify({ result })}\n`);
 } catch (error) {
-  process.stdout.write(`${JSON.stringify({ code: Reflect.get(Object(error), 'code'), restored: Reflect.get(Object(error), 'restored'), pending: Reflect.get(Object(error), 'pending'), message: error instanceof Error ? error.message : 'Unknown failure' })}\n`);
+  process.stdout.write(`${JSON.stringify({ code: Reflect.get(Object(error), 'code'), file_bytes: Reflect.get(Object(error), 'file_bytes'), restored: Reflect.get(Object(error), 'restored'), pending: Reflect.get(Object(error), 'pending'), message: error instanceof Error ? error.message : 'Unknown failure' })}\n`);
   process.exitCode = 2;
 }

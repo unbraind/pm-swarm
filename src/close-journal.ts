@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { deriveMutationTransactionId, getHistoryPath, getItemAt, hashDocument, hashHistoryStream, locateItem, readHistoryEntries, readLocatedItem, readSettings, replayHistoryToTarget, replayToCanonicalItemDocument, validateWorkspaceTransactionIdentity, verifyHistoryEntries } from '@unbrained/pm-cli/sdk';
 import type { Swarm } from './swarm.ts';
@@ -10,7 +12,7 @@ import type { SignedCloseProposal } from './close-proofs.ts';
 /** Registered native field; every revision is retained by the SDK's item history. */
 export const CLOSE_INTENT = 'swarm_close_intent';
 /** Immutable native restore target captured before any close-related write. */
-export interface CloseMember { id: string; version: number; head: ItemHistoryHead; digest: string; document_hash: string }
+export interface CloseMember { id: string; version: number; head: ItemHistoryHead; digest: string; document_hash: string; byte_digest?: string }
 /** Per-member post-close receipt, frozen before the first compensation. */
 export interface ClosePost { id: string; head: ItemHistoryHead }
 /** One native-field coordinator, with no package-owned journal files. */
@@ -46,7 +48,7 @@ export function parseCloseJournal(engine: Swarm, value: unknown): CloseJournal {
     if (journal.protocol !== 'swarm-close/v3' || typeof journal.id !== 'string' || typeof journal.note !== 'string' || !(journal.token === null || typeof journal.token === 'string' && /^\d+$/.test(journal.token))
       || !['applying', 'compensating', 'committed'].includes(journal.phase) || !Array.isArray(journal.members) || journal.members.length === 0 || !Array.isArray(journal.post) || !Array.isArray(journal.restored) || !/^[a-f0-9]{88}$/.test(journal.public_key) || !Array.isArray(journal.proofs)
       || new Set(journal.members.map(member => member.id)).size !== journal.members.length || journal.members[0].id !== journal.id
-      || journal.members.some(member => typeof member.id !== 'string' || !Number.isSafeInteger(member.version) || member.version < 1 || !Number.isSafeInteger(member.head.length) || member.head.length < 1 || !/^[a-f0-9]{64}$/.test(member.head.hash) || !/^[a-f0-9]{64}$/.test(member.digest) || !/^[a-f0-9]{64}$/.test(member.document_hash))) throw new Error('Invalid intent');
+      || journal.members.some(member => typeof member.id !== 'string' || !Number.isSafeInteger(member.version) || member.version < 1 || !Number.isSafeInteger(member.head.length) || member.head.length < 1 || !/^[a-f0-9]{64}$/.test(member.head.hash) || !/^[a-f0-9]{64}$/.test(member.digest) || member.byte_digest !== undefined && (typeof member.byte_digest !== 'string' || !/^[a-f0-9]{64}$/.test(member.byte_digest)) || !/^[a-f0-9]{64}$/.test(member.document_hash))) throw new Error('Invalid intent');
     const ids = new Set(journal.members.map(member => member.id));
     if (new Set(journal.post.map(member => member.id)).size !== journal.post.length || journal.post.some(member => !ids.has(member.id) || !Number.isSafeInteger(member.head.length) || member.head.length < 1 || !/^[a-f0-9]{64}$/.test(member.head.hash))
       || journal.result_signature !== undefined && (typeof journal.result_signature !== 'string' || !/^[a-f0-9]{128}$/.test(journal.result_signature))
@@ -55,22 +57,28 @@ export function parseCloseJournal(engine: Swarm, value: unknown): CloseJournal {
     return journal;
   } catch { throw new SettingsRefusal('swarm_close_recovery_unsupported', 'The close intent is malformed or unsupported. Preserve native history and inspect the registered close field before retrying.', 'close'); }
 }
-/** Resolve storage only through the SDK's current type registry, including custom item types. */
-async function memberLocation(engine: Swarm, id: string) {
+/** Resolve registered native storage and optionally check its admitted bytes under the caller's writer lock. */
+export async function locateCloseMember(engine: Swarm, id: string, admittedBytes?: string) {
   const settings = await readSettings(engine.pmRoot);
   const located = await locateItem(engine.pmRoot, id, settings.id_prefix, settings.item_format, (await liveItemTypes(engine.pmRoot, engine.repo, settings)).type_to_folder);
   if (located === null) throw new SettingsRefusal('swarm_compensation_partial', 'A lifecycle member is unavailable. Preserve all remaining members and inspect native history.', 'close');
-  return located;
+  if (admittedBytes !== undefined && createHash('sha256').update(await readFile(located.itemPath)).digest('hex') !== admittedBytes) throw new SettingsRefusal('swarm_document_changed', 'The stored lifecycle member changed after admission. Refresh the native document before retrying.', 'document');
+  return { located, settings };
 }
-/** Hash the SDK-normalized document, retaining content and timestamps while ignoring storage spelling. */
+/** Read both identities from the same UTF-8 snapshot in the native located format. */
+async function memberDigests(engine: Swarm, id: string) {
+  const { located, settings } = await locateCloseMember(engine, id);
+  const { raw, document } = await readLocatedItem(located, { schema: settings.schema });
+  return { document: hashDocument(document), bytes: createHash('sha256').update(raw).digest('hex') };
+}
+/** Return the normalized SDK identity used by legacy recovery plans. */
 export async function memberDigest(engine: Swarm, id: string): Promise<string> {
-  const settings = await readSettings(engine.pmRoot);
-  return hashDocument((await readLocatedItem(await memberLocation(engine, id), { schema: settings.schema })).document);
+  return (await memberDigests(engine, id)).document;
 }
-/** Flush native artifacts and supported parent-directory barriers without rewriting a journal file. */
-export async function syncCloseMember(engine: Swarm, id: string): Promise<void> {
-  const item = (await memberLocation(engine, id)).itemPath; const history = getHistoryPath(engine.pmRoot, id);
-  await syncNativeArtifacts([item, history]);
+/** Fence an optional admitted byte digest and flush that same located native file and its history. */
+export async function syncCloseMember(engine: Swarm, id: string, admittedBytes?: string): Promise<void> {
+  const { located } = await locateCloseMember(engine, id, admittedBytes);
+  await syncNativeArtifacts([located.itemPath, getHistoryPath(engine.pmRoot, id)]);
 }
 /** Capture canonical identity, history-before-document admission and the native normalized restore target. */
 export async function captureCloseMember(engine: Swarm, id: string, admit = true) {
@@ -78,17 +86,19 @@ export async function captureCloseMember(engine: Swarm, id: string, admit = true
   const history = await readHistoryEntries(getHistoryPath(engine.pmRoot, String(snapshot.item.id)), String(snapshot.item.id));
   const view = await getItemAt(String(snapshot.item.id), history.at(-1)!.ts, { pmRoot: engine.pmRoot });
   if (view.as_of_version === null) throw new SettingsRefusal('swarm_close_recovery_unsupported', 'The native close history has no stable version mapping. Preserve it for explicit inspection.', 'close');
-  const member: CloseMember = { id: String(snapshot.item.id), version: view.as_of_version, head: snapshot.historyHead, digest: hashDocument(view.document), document_hash: history.at(-1)!.after_hash };
+  const physical = await memberDigests(engine, String(snapshot.item.id));
+  const member: CloseMember = { id: String(snapshot.item.id), version: view.as_of_version, head: snapshot.historyHead, digest: hashDocument(view.document), byte_digest: physical.bytes, document_hash: history.at(-1)!.after_hash };
   // The native identity read proved ordinal mapping; retaining the same head also retains that mapping.
   await assertItemHistoryHead(engine.pmRoot, member.id, member.head);
-  if (documentFingerprint(snapshot.item) !== documentFingerprint({ ...view.document.metadata, body: view.document.body })) throw new SettingsRefusal('swarm_document_changed', 'Refresh the complete native lifecycle snapshot before closing.', 'document');
+  if (physical.document !== member.digest || documentFingerprint(snapshot.item) !== documentFingerprint({ ...view.document.metadata, body: view.document.body })) throw new SettingsRefusal('swarm_document_changed', 'Refresh the complete native lifecycle snapshot before closing.', 'document');
   if (admit) assertPrivatePathSafe(snapshot.item, 'document');
   return { ...snapshot, member };
 }
 /** Find the latest intent even when the final primary restore has removed its field. */
-export async function discoverCloseJournal(engine: Swarm, id: string, current: unknown): Promise<CloseJournal | undefined> {
+export async function discoverCloseJournal(engine: Swarm, id: string, current: unknown, admitted?: ItemHistoryHead): Promise<CloseJournal | undefined> {
   const present = current === undefined ? undefined : parseCloseJournal(engine, current);
   const history = await readHistoryEntries(getHistoryPath(engine.pmRoot, id), id);
+  if (history.length === 0 || admitted !== undefined && hashHistoryStream(history.slice(0, admitted.length)) !== admitted.hash) throw unavailableCloseHistory();
   let latestVersion: number | undefined;
   for (let index = history.length - 1; index >= 0; index--) {
     const entry = history[index];
@@ -101,8 +111,33 @@ export async function discoverCloseJournal(engine: Swarm, id: string, current: u
   }
   return present;
 }
+/** Refuse to infer anything about an intent from an unavailable native audit stream. */
+function unavailableCloseHistory(): SettingsRefusal {
+  return new SettingsRefusal('swarm_close_recovery_unsupported', 'Native close history is incomplete. Preserve the current item and recover its history before retrying.', 'close');
+}
+/** Confirm publication from history, treating an item-only intent as unresolved evidence. */
+export async function hasPublishedCloseIntent(engine: Swarm, journal: CloseJournal): Promise<boolean> {
+  const saved = await discoverCloseJournal(engine, journal.id, undefined, journal.members[0].head);
+  const identity = closePlanIdentity(journal);
+  if (saved !== undefined && closePlanIdentity(saved) === identity) return true;
+  const { located, settings } = await locateCloseMember(engine, journal.id);
+  const { document } = await readLocatedItem(located, { schema: settings.schema });
+  const live = document.metadata[CLOSE_INTENT];
+  if (live !== undefined && closePlanIdentity(parseCloseJournal(engine, live)) === identity) throw unavailableCloseHistory();
+  return false;
+}
+/** Physical file identity observed after confirming a native restoration. */
+export type CloseFileBytes = 'exact' | 'different' | 'unverified';
 /** Checked current member, including independently certified completed restoration. */
-export interface CloseInspection { item: Record<string, unknown>; history: ItemHistoryHead; changed: boolean; restored: boolean; forwarded: boolean }
+export interface CloseInspection { item: Record<string, unknown>; history: ItemHistoryHead; document_digest: string; changed: boolean; restored: boolean; forwarded: boolean }
+/** Flush the restoration, then check that its native head and normalized document still match. */
+export async function confirmCloseRestore(engine: Swarm, member: CloseMember, state: CloseInspection): Promise<CloseFileBytes> {
+  await syncCloseMember(engine, member.id);
+  const live = await memberDigests(engine, member.id);
+  await assertItemHistoryHead(engine.pmRoot, member.id, state.history);
+  if (live.document !== state.document_digest) throw new SettingsRefusal('swarm_document_changed', 'The restored lifecycle member changed during durability confirmation. Preserve the peer document for inspection.', 'document');
+  return member.byte_digest === undefined ? 'unverified' : live.bytes === member.byte_digest ? 'exact' : 'different';
+}
 /** Verify an uninterrupted native receipt chain; copied prose, author equality and ABA never suffice. */
 async function inspectMember(engine: Swarm, journal: CloseJournal, member: CloseMember, proofs: readonly SignedCloseProposal[], through?: number): Promise<CloseInspection> {
   // A committed dependent is certified at its saved post-head, or its pre-head if untouched.
@@ -160,8 +195,10 @@ async function inspectMember(engine: Swarm, journal: CloseJournal, member: Close
   // Older v3 plans retain an opaque raw digest in their signed identity. Reconstruct the authoritative
   // admitted document from certified history instead; native restore cannot reproduce its original bytes.
   const admitted = replayToCanonicalItemDocument(replayHistoryToTarget(entries, member.head.length - 1), { schema });
-  if (documentFingerprint(snapshot.item) !== documentFingerprint({ ...view.document.metadata, body: view.document.body }) || through === undefined && (restored || !changed) && await memberDigest(engine, member.id) !== hashDocument(admitted)) throw foreign();
-  return { item: snapshot.item, history: snapshot.historyHead, changed, restored, forwarded };
+  const live = through === undefined && (restored || !changed) ? await memberDigests(engine, member.id) : undefined;
+  if (documentFingerprint(snapshot.item) !== documentFingerprint({ ...view.document.metadata, body: view.document.body }) || live !== undefined && live.document !== hashDocument(admitted)) throw foreign();
+  if (!changed && live !== undefined && member.byte_digest !== undefined && live.bytes !== member.byte_digest) throw foreign();
+  return { item: snapshot.item, history: snapshot.historyHead, document_digest: hashDocument(view.document), changed, restored, forwarded };
 }
 /** Verify one member with a freshly authenticated native proposal snapshot. */
 export async function inspectCloseMember(engine: Swarm, journal: CloseJournal, member: CloseMember, through?: number): Promise<CloseInspection> {
@@ -174,7 +211,22 @@ export async function inspectCloseMembers(engine: Swarm, journal: CloseJournal):
     try { states.set(member.id, await inspectMember(engine, journal, member, proofs)); }
     catch (failure) { pending.push(member.id); failures.push(failure); }
   }
-  if (!states.get(journal.id)?.forwarded) for (const [id, state] of states) if (id !== journal.id && state.forwarded) pending.push(id);
+  let origin = states.get(journal.id);
+  if (origin === undefined && journal.phase === 'compensating') {
+    // A later primary edit stops all writes. Its immutable pre-restore prefix can
+    // still authenticate dependents whose own native restore already finished.
+    const post = journal.post.find(row => row.id === journal.id);
+    if (post !== undefined) {
+      try { origin = await inspectMember(engine, journal, journal.members[0], proofs, post.head.length); }
+      catch (failure) { failures.push(failure); }
+    }
+  }
+  if (!origin?.forwarded) {
+    for (const [id, state] of states) if (id !== journal.id && state.forwarded) {
+      states.delete(id);
+      pending.push(id);
+    }
+  }
   return { states, pending, failures };
 }
 /** A newer claim retires only a historically certified committed close or final primary restore. */
