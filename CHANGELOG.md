@@ -4,7 +4,7 @@
 
 ### Dependencies
 
-- Bump the dependencies group with 2 updates
+- Bump the dependencies group with 2 updates ([#117](https://github.com/unbraind/pm-swarm/pull/117))
 
 ## 2026.11.26 - 2026-11-26
 
