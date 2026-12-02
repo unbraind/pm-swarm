@@ -1,6 +1,12 @@
 # Changelog
 
-## 2026.11.30 - 2026-11-30
+## Unreleased
+
+### Fixed
+
+- Capacity admission follow-ups from review six ([pm-swarm-capacity-followups-104](https://github.com/unbraind/pm-swarm/blob/main/.agents/pm/issues/pm-swarm-capacity-followups-104.toon))
+
+## 2026.11.30 - 2026-12-01
 
 ### Dependencies
 

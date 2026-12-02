@@ -1,0 +1,11 @@
+id: pm-swarm-capacity-minor-followups
+title: Address remaining Minor findings in capacity admission
+description: ""
+type: Issue
+status: open
+priority: 2
+tags[1]: "gh:unbraind/pm-swarm#120"
+created_at: "2026-12-02T18:29:22.596Z"
+updated_at: "2026-12-02T18:29:22.596Z"
+author: codex-agent
+body: "## Capacity admission follow-ups\n\nThe current review identified six Minor findings. The links point to the original review threads.\n\n- Reject explicit `null` observation timestamps. Default only omitted timestamps to the current time. [Review thread](https://github.com/unbraind/pm-swarm/pull/102#discussion_r4702537997)\n- When a capacity observation commits before lease confirmation fails, return a partial-commit result that directs the caller to inspect the saved observation before retrying. [Review thread](https://github.com/unbraind/pm-swarm/pull/102#discussion_r4702538001)\n- Recheck hard skills on the fenced handoff snapshot before resuming the assignment. Verify that an unchanged qualified handoff still resumes without a write. [Review thread](https://github.com/unbraind/pm-swarm/pull/102#discussion_r4702538005)\n- Require the live interruption matrix row to prove that a stop was stored for the current claimant and token and that the provider reports exhaustion. [Review thread](https://github.com/unbraind/pm-swarm/pull/102#discussion_r4702538008)\n- Verify the newly stored reset time on re-declaration and require a fresh claim to succeed when the provider is unbound. [Review thread](https://github.com/unbraind/pm-swarm/pull/102#discussion_r4702538015)\n- Control the clock used by interruption timestamps. Verify refusal without a write just before the window starts and a persisted stop timestamp at the start. [Review thread](https://github.com/unbraind/pm-swarm/pull/102#discussion_r4702538020)"
