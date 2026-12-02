@@ -20,7 +20,7 @@ await withCloseObserver((boundary)=>{
   writeFileSync(driver, `
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
-import {readFileSync} from 'node:fs';
+import {readFileSync,writeFileSync} from 'node:fs';
 import filesystem from 'node:fs/promises';
 import {syncBuiltinESMExports} from 'node:module';
 ${runtime === process.execPath ? '' : "import {mock} from 'bun:test';"}
@@ -28,8 +28,8 @@ import {PmClient,getItemPath,getHistoryPath} from '@unbrained/pm-cli/sdk';
 import {Swarm,SharedTracker,withCloseObserver,CLOSE_INTENT} from 'pm-swarm';
 const root=process.env.PM_PATH;const client=new PmClient({cwd:process.cwd(),pmRoot:root,author:'packed-crash'});
 // Bun retains named builtin bindings; explicitly replace and restore the filesystem module in that runtime.
-const setRead=readFile=>{filesystem.readFile=readFile;${runtime === process.execPath ? 'syncBuiltinESMExports();' : "mock.module('node:fs/promises',()=>({default:filesystem,...filesystem,readFile}));"}};
-const shared=new SharedTracker(new Swarm(process.cwd(),root,client,'packed-crash'));let killed=0;
+const setFilesystemMethod=(name,method)=>{filesystem[name]=method;${runtime === process.execPath ? 'syncBuiltinESMExports();' : "mock.module('node:fs/promises',()=>({default:filesystem,...filesystem,[name]:method}));"}};
+const shared=new SharedTracker(new Swarm(process.cwd(),root,client,'packed-crash'));let killed=0;let checkpointOutages=0;
 for(const count of [1,2,3])for(let kill=0;kill<=count+1;kill++){
   const id=(await client.create({type:'Task',title:'Packed crash domain'})).item.id;const claim=await shared.start(id);const members=[id];
   for(let n=0;n<count;n++)members.push((await client.create({type:'Task',title:'Packed dependent',status:'blocked',blockedBy:id,blockedReason:'Public dependency'})).item.id);
@@ -37,11 +37,51 @@ for(const count of [1,2,3])for(let kill=0;kill<=count+1;kill++){
   const bytes=()=>paths.map(path=>readFileSync(path,'utf8'));const before=bytes();const history=streams.map(path=>readFileSync(path,'utf8'));
   const child=spawnSync(process.execPath,[process.argv[2],JSON.stringify({id,token:claim.token,kill})],{encoding:'utf8',timeout:120000});
   assert.equal(child.signal,'SIGKILL',child.stdout+child.stderr);killed++;
+  if(kill<=count){
+    const interrupted=bytes();const audit=streams.map(path=>readFileSync(path,'utf8'));
+    const open=filesystem.open;let injected=false;
+    setFilesystemMethod('open',async(...args)=>{
+      const file=await open(...args);
+      if(args[0]===streams[0]&&!injected)file.sync=async()=>{injected=true;throw Object.assign(new Error('Packed checkpoint outage'),{code:'EIO'});};
+      return file;
+    });
+    try{await assert.rejects(shared.close(id,'Packed crash proof',claim.token),{code:'swarm_compensation_partial'});}
+    finally{setFilesystemMethod('open',open);}
+    assert.ok(injected);assert.deepEqual(bytes(),interrupted);assert.deepEqual(streams.map(path=>readFileSync(path,'utf8')),audit);
+    if(count===1){
+      const flags=kill===0?[]:['--json'];
+      const retry=spawnSync(process.execPath,[process.argv[3],'swarm','close',id,'--author','packed-crash','--token',claim.token,'--note','Packed crash proof',...flags],{encoding:'utf8',timeout:120000});
+      assert.equal(retry.status,2,retry.stdout+retry.stderr);assert.match(retry.stdout+retry.stderr,/swarm_close_compensated/);assert.deepEqual(bytes(),before);
+    }
+    checkpointOutages++;
+  }
   for(let retry=0;retry<2;retry++){
-    await assert.rejects(shared.close(id,'Packed crash proof',claim.token),error=>error.code==='swarm_close_compensated');assert.deepEqual(bytes(),before);
+    await assert.rejects(shared.close(id,'Packed crash proof',claim.token),error=>{
+      assert.equal(error.code,'swarm_close_compensated');
+      assert.deepEqual(error.restored.toSorted(),members.toSorted());
+      assert.deepEqual(error.pending,[]);
+      assert.deepEqual(error.file_bytes,Object.fromEntries(members.map(member=>[member,'exact'])));
+      return true;
+    });assert.deepEqual(bytes(),before);
     for(const [index,path]of streams.entries())assert.ok(readFileSync(path,'utf8').startsWith(history[index]));
   }
   for(const member of members)await client.delete(member,{force:true});
+}
+{
+  const id=(await client.create({type:'Task',title:'Packed representation recovery'})).item.id;
+  const claim=await shared.start(id);
+  const dependent=(await client.create({type:'Task',title:'Packed CRLF dependent',status:'blocked',blockedBy:id,blockedReason:'Public dependency'})).item.id;
+  const path=getItemPath(root,'Task',dependent);
+  const preimage=readFileSync(path,'utf8').replaceAll('\\n','\\r\\n');
+  writeFileSync(path,preimage);
+  const child=spawnSync(process.execPath,[process.argv[2],JSON.stringify({id,token:claim.token,boundary:'closed'})],{encoding:'utf8',timeout:120000});
+  assert.equal(child.signal,'SIGKILL',child.stdout+child.stderr);
+  await assert.rejects(shared.close(id,'Packed crash proof',claim.token),error=>{
+    assert.equal(error.code,'swarm_close_compensated');
+    assert.deepEqual(error.file_bytes,{[id]:'exact',[dependent]:readFileSync(path,'utf8')===preimage?'exact':'different'});
+    return true;
+  });
+  for(const member of [id,dependent])await client.delete(member,{force:true});
 }
 let transferRefusals=0;
 for(const phase of ['applying','compensating','malformed']){
@@ -71,9 +111,9 @@ for(const count of [0,1,3])for(const artifact of ['item','history']){
   for(let n=0;n<count;n++)members.push((await client.create({type:'Task',title:'Packed confirmation dependent',status:'blocked',blockedBy:id,blockedReason:'Public dependency'})).item.id);
   const paths=members.flatMap(member=>[getItemPath(root,'Task',member),getHistoryPath(root,member)]);const bytes=()=>paths.map(path=>readFileSync(path,'utf8'));
   const target=artifact==='item'?getItemPath(root,'Task',id):getHistoryPath(root,id);const read=filesystem.readFile;let armed=false;let failures=0;let saved;
-  setRead(new Proxy(read,{apply(fn,receiver,args){if(armed&&args[0]===target){armed=false;failures++;throw Object.assign(new Error('Packed read outage'),{code:'EIO'});}return Reflect.apply(fn,receiver,args);}}));
+  setFilesystemMethod('readFile',new Proxy(read,{apply(fn,receiver,args){if(armed&&args[0]===target){armed=false;failures++;throw Object.assign(new Error('Packed read outage'),{code:'EIO'});}return Reflect.apply(fn,receiver,args);}}));
   try{await assert.rejects(withCloseObserver(boundary=>{if(boundary==='committed'){saved=bytes();armed=true;throw new Error('Packed lost return');}},()=>shared.close(id,'Packed confirmation proof',claim.token)),error=>error.code==='swarm_partial_commit');}
-  finally{setRead(read);}
+  finally{setFilesystemMethod('readFile',read);}
   if(artifact==='history')assert.equal(failures,1,'The native consumer must encounter the injected read outage');
   assert.deepEqual(bytes(),saved);assert.equal(JSON.parse((await client.get(id)).item[CLOSE_INTENT]).phase,'committed');
   assert.equal((await shared.close(id,'Packed confirmation proof',claim.token)).closed,true);
@@ -84,10 +124,10 @@ for(const count of [0,1,3])for(const artifact of ['item','history']){
   assert.deepEqual(bytes(),saved);confirmations++;
   for(const member of members)await client.delete(member,{force:true});
 }
-console.log(JSON.stringify({packed_sigkill_cases:killed,packed_confirmation_cases:confirmations,packed_transfer_refusals:transferRefusals,exact_native_bytes:true}));
+console.log(JSON.stringify({packed_sigkill_cases:killed,packed_checkpoint_outages:checkpointOutages,packed_confirmation_cases:confirmations,packed_transfer_refusals:transferRefusals,exact_native_bytes:true}));
 `);
   const result = spawnSync(runtime, [driver, worker, join(repo, 'node_modules/.bin/pm')], { cwd: repo, env: environment, encoding: 'utf8', timeout: 900000 });
   assert.equal(result.error, undefined);
   assert.equal(result.status, 0, result.stdout + result.stderr);
-  assert.deepEqual(JSON.parse(result.stdout), { packed_sigkill_cases: 12, packed_confirmation_cases: 6, packed_transfer_refusals: 24, exact_native_bytes: true });
+  assert.deepEqual(JSON.parse(result.stdout), { packed_sigkill_cases: 12, packed_checkpoint_outages: 9, packed_confirmation_cases: 6, packed_transfer_refusals: 24, exact_native_bytes: true });
 }

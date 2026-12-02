@@ -5,7 +5,18 @@
 ### Fixed
 
 - Capacity admission follow-ups from review six ([pm-swarm-capacity-followups-104](https://github.com/unbraind/pm-swarm/blob/main/.agents/pm/issues/pm-swarm-capacity-followups-104.toon))
-- Capacity-aware lane admission and continuation packets ([pm-swarm-capacity-aware-lane-admission](https://github.com/unbraind/pm-swarm/blob/main/.agents/pm/issues/pm-swarm-capacity-aware-lane-admission.toon))
+
+## 2026.11.30 - 2026-12-01
+
+### Dependencies
+
+- Bump the dependencies group with 2 updates ([#117](https://github.com/unbraind/pm-swarm/pull/117))
+
+## 2026.11.26 - 2026-11-26
+
+### Dependencies
+
+- Bump unbraind/pm-ops/.github/workflows/daily-release.yml from 2026.11.15 to 2026.11.22 ([#107](https://github.com/unbraind/pm-swarm/pull/107))
 
 ## 2026.11.25 - 2026-11-25
 

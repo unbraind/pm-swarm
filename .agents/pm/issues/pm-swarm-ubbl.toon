@@ -1,0 +1,18 @@
+id: pm-swarm-ubbl
+title: Adopt native byte-exact restore for noncanonical close members
+description: "Wire the optional native restore representation into swarm compensation after unbraind/pm-cli#1800 ships. Verify physical identity and format for TOON and JSON Markdown with lost native returns, and retain legacy v3 recovery."
+type: Issue
+status: open
+priority: 2
+tags[3]: "gh:unbraind/pm-cli#1800",sdk-gap,"upstream:pm-cli#1800"
+created_at: "2026-11-29T16:25:05.599Z"
+updated_at: "2026-11-29T16:37:22.014Z"
+author: codex-agent
+comments[1]{created_at,author,text}:
+  "2026-11-29T16:37:22.014Z",codex-agent,"Verified the published SDK declaration RestoreCommandOptions accepts author, message and force. The native-only CRLF control restores the historical document and retains native history, with 219 bytes becoming 208. Host support belongs to unbraind/pm-cli#1800. The swarm coordinator records a separate SHA-256 admission digest and reports the observed file comparison. Related parent item pm-swarm-durable-close-recovery."
+files[1]{path,scope}:
+  src/close-recovery.ts,project
+docs[1]{path,scope}:
+  docs/native-close.md,project
+github_url: "https://github.com/unbraind/pm-cli/issues/1800"
+body: ""

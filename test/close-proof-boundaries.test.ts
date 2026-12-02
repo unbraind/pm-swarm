@@ -142,7 +142,16 @@ for (const phase of ['committed', 'compensated']) test(`a ${phase} receipt repor
     if (new Error().stack?.includes('syncCloseMember')) { injected = true; throw Object.assign(new Error('Injected EIO'), { code: 'EIO' }); }
     return Reflect.apply(target, receiver, args);
   } })); syncBuiltinESMExports();
-  try { await assert.rejects(f.shared.close(id, 'Public native completion', token), { code: phase === 'committed' ? 'swarm_partial_commit' : 'swarm_compensation_partial' }); }
+  try {
+    await assert.rejects(f.shared.close(id, 'Public native completion', token), error => {
+      assert.equal(Reflect.get(Object(error), 'code'), phase === 'committed' ? 'swarm_partial_commit' : 'swarm_compensation_partial');
+      if (phase === 'compensated') {
+        assert.deepEqual(Reflect.get(Object(error), 'restored'), []);
+        assert.deepEqual(new Set(Reflect.get(Object(error), 'pending') as string[]), new Set(ids));
+      }
+      return true;
+    });
+  }
   finally { fault.mock.restore(); syncBuiltinESMExports(); }
   assert.equal(injected, true); assert.deepEqual(closeBytes(f, ids), stable);
   if (phase === 'committed') assert.equal((await f.shared.close(id, 'Public native completion', token)).closed, true);
