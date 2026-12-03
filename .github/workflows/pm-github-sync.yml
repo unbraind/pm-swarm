@@ -14,4 +14,4 @@ permissions:
 jobs:
   gated-sync:
     if: github.repository == 'unbraind/pm-swarm'
-    uses: unbraind/pm-github/.github/workflows/pm-github-sync.yml@3e453a856a0327acf6cc241ad6a15179b5ee9c54 # pm-github 2026.11.25
+    uses: unbraind/pm-github/.github/workflows/pm-github-sync.yml@d3ef365daacaf9a6e7999319bfd59fcd8da5146d # pm-github 2026.11.29
