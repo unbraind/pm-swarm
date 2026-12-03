@@ -1,10 +1,15 @@
 # Changelog
 
-## Unreleased
+## 2026.12.3 - 2026-12-03
 
 ### Fixed
 
 - Capacity admission follow-ups from review six ([pm-swarm-capacity-followups-104](https://github.com/unbraind/pm-swarm/blob/main/.agents/pm/issues/pm-swarm-capacity-followups-104.toon))
+
+### Dependencies
+
+- Bump cross-spawn from 7.0.6 to 7.1.2 ([#122](https://github.com/unbraind/pm-swarm/pull/122))
+- Bump the pm-toolchain group with 3 updates ([#121](https://github.com/unbraind/pm-swarm/pull/121))
 
 ## 2026.11.30 - 2026-12-01
 
