@@ -6,7 +6,21 @@
 
 - Capacity admission follow-ups from review six ([pm-swarm-capacity-followups-104](https://github.com/unbraind/pm-swarm/blob/main/.agents/pm/issues/pm-swarm-capacity-followups-104.toon))
 
+### Closed
+
+- Closed: Capacity admission follow-ups: runnable remedy, pre-window interruption stamps, capacity records in handoff previews, worktree identity, fresh-claim test ([pm-swarm-github-44bd244dd53c-104](https://github.com/unbraind/pm-swarm/blob/main/.agents/pm/issues/pm-swarm-github-44bd244dd53c-104.toon))
+- Closed: Capacity-aware lane admission and continuation packets: pm swarm capacity, interrupt and brief --continuation ([pm-swarm-github-44bd244dd53c-99](https://github.com/unbraind/pm-swarm/blob/main/.agents/pm/issues/pm-swarm-github-44bd244dd53c-99.toon))
+
+### Dependencies
+
+- Bump the pm-toolchain group with 3 updates ([#121](https://github.com/unbraind/pm-swarm/pull/121))
+
 ## 2026.11.30 - 2026-12-01
+
+### Closed
+
+- Closed: Durable multi-item close recovery ([pm-swarm-github-44bd244dd53c-34](https://github.com/unbraind/pm-swarm/blob/main/.agents/pm/issues/pm-swarm-github-44bd244dd53c-34.toon))
+- Closed: Release workflow retries forbidden rebase merges for 30 minutes and misclassifies the blocker ([pm-swarm-github-44bd244dd53c-51](https://github.com/unbraind/pm-swarm/blob/main/.agents/pm/issues/pm-swarm-github-44bd244dd53c-51.toon))
 
 ### Dependencies
 
@@ -28,6 +42,10 @@
 ### Other
 
 - Adopt pm-cli 2026.11.24 host-aligned SDK behaviour ([pm-swarm-sdk-host-alignment](https://github.com/unbraind/pm-swarm/blob/main/.agents/pm/chores/pm-swarm-sdk-host-alignment.toon))
+
+### Closed
+
+- Closed: Deep coverage gate exhausts its 60-minute budget on eligible local runners ([pm-swarm-github-44bd244dd53c-97](https://github.com/unbraind/pm-swarm/blob/main/.agents/pm/issues/pm-swarm-github-44bd244dd53c-97.toon))
 
 ## 2026.11.22 - 2026-11-22
 
@@ -102,6 +120,11 @@
 ### Fixed
 
 - The identity gate now recognizes absolute home paths only at path boundaries, so prose and relative paths no longer block the GitHub issue sync ([pm-swarm-4q55](https://github.com/unbraind/pm-swarm/blob/main/.agents/pm/issues/pm-swarm-4q55.toon))
+
+### Closed
+
+- Closed: Failed start with noExtensions leaves its newly acquired claim held (Node 22/26) ([pm-swarm-github-44bd244dd53c-28](https://github.com/unbraind/pm-swarm/blob/main/.agents/pm/issues/pm-swarm-github-44bd244dd53c-28.toon))
+- Closed: Identity gate rejects harmless imported “mismatch/root cause” prose as an absolute home path ([pm-swarm-github-44bd244dd53c-30](https://github.com/unbraind/pm-swarm/blob/main/.agents/pm/issues/pm-swarm-github-44bd244dd53c-30.toon))
 
 ## 2026.10.31 - 2026-10-31
 

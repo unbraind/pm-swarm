@@ -1,0 +1,21 @@
+id: pm-swarm-github-44bd244dd53c-120
+title: Address remaining Minor findings in capacity admission
+description: "GH issue #120: https://github.com/unbraind/pm-swarm/issues/120 · author @unbraind · created 2026-12-02T18:28:27Z · updated 2026-12-02T18:28:27Z"
+type: Issue
+status: open
+priority: 2
+tags[2]: "gh:unbraind/pm-swarm#120","github_author:unbraind"
+created_at: "2026-12-02T18:28:27Z"
+updated_at: "2026-12-03T02:30:01.392Z"
+author: pm-github
+github_close_reason: ""
+github_closed_at: ""
+github_created_at: "2026-12-02T18:28:27Z"
+github_link_only: false
+github_number: 120
+github_release: ""
+github_state: open
+github_state_reason: unspecified
+github_updated_at: "2026-12-02T18:28:27Z"
+github_url: "https://github.com/unbraind/pm-swarm/issues/120"
+body: "## Capacity admission follow-ups\n\nThe current review identified six Minor findings. The links point to the original review threads.\n\n- Reject explicit `null` observation timestamps. Default only omitted timestamps to the current time. [Review thread](https://github.com/unbraind/pm-swarm/pull/102#discussion_r4702537997)\n- When a capacity observation commits before lease confirmation fails, return a partial-commit result that directs the caller to inspect the saved observation before retrying. [Review thread](https://github.com/unbraind/pm-swarm/pull/102#discussion_r4702538001)\n- Recheck hard skills on the fenced handoff snapshot before resuming the assignment. Verify that an unchanged qualified handoff still resumes without a write. [Review thread](https://github.com/unbraind/pm-swarm/pull/102#discussion_r4702538005)\n- Require the live interruption matrix row to prove that a stop was stored for the current claimant and token and that the provider reports exhaustion. [Review thread](https://github.com/unbraind/pm-swarm/pull/102#discussion_r4702538008)\n- Verify the newly stored reset time on re-declaration and require a fresh claim to succeed when the provider is unbound. [Review thread](https://github.com/unbraind/pm-swarm/pull/102#discussion_r4702538015)\n- Control the clock used by interruption timestamps. Verify refusal without a write just before the window starts and a persisted stop timestamp at the start. [Review thread](https://github.com/unbraind/pm-swarm/pull/102#discussion_r4702538020)"

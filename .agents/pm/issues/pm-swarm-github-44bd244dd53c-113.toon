@@ -1,0 +1,21 @@
+id: pm-swarm-github-44bd244dd53c-113
+title: Byte-exact close-recovery restoration for noncanonical and mixed JSON/Markdown members (needs native support under the item and index locks)
+description: "GH issue #113: https://github.com/unbraind/pm-swarm/issues/113 · author @unbraind · created 2026-11-30T10:01:36Z · updated 2026-11-30T10:01:36Z"
+type: Issue
+status: open
+priority: 2
+tags[2]: "gh:unbraind/pm-swarm#113","github_author:unbraind"
+created_at: "2026-11-30T10:01:36Z"
+updated_at: "2026-12-03T02:30:00.923Z"
+author: pm-github
+github_close_reason: ""
+github_closed_at: ""
+github_created_at: "2026-11-30T10:01:36Z"
+github_link_only: false
+github_number: 113
+github_release: ""
+github_state: open
+github_state_reason: unspecified
+github_updated_at: "2026-11-30T10:01:36Z"
+github_url: "https://github.com/unbraind/pm-swarm/issues/113"
+body: "Split out of #34's exact-bytes acceptance criterion: durable multi-item close recovery is delivered for canonical documents, but byte-exact restoration of **noncanonical and mixed JSON/Markdown members** needs native engine support.\n\n## What is missing\nAfter an interrupted close, recovery converges to exact pre-close bytes for canonical item documents. For noncanonical or mixed inputs (CRLF line endings, mixed JSON/Markdown member encodings), the SDK's write path canonicalizes the document, so the restored bytes are equivalent but not byte-identical. Recovery reports this honestly (`file_bytes` is not `exact`) and preserves every byte it cannot reproduce instead of claiming exactness.\n\n## Needed\n- Native support to write the recorded pre-close bytes verbatim under the item and index locks (no canonicalization on the restore path), or an engine primitive that restores a captured byte image atomically.\n- Then the CRLF and mixed-input byte-equality checks in `test/packed-close-recovery.ts` and `test/close-canonical-identity.test.ts` expect `exact`.\n- Real-process SIGKILL coverage at every restore boundary for these inputs, as #34 requires for canonical ones."
