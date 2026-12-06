@@ -96,7 +96,7 @@ export function packBrief<Work extends object, Packet extends BriefPacket<Work>>
     if (hasPrivacyFinding(value)) brief.omission_receipt[field] = WITHHELD;
     else {
       normalize?.(field);
-      brief.omission_receipt[field] = hasPrivacyFinding(work[field]) ? WITHHELD : count;
+      brief.omission_receipt[field] = normalize !== undefined && hasPrivacyFinding(work[field]) ? WITHHELD : count;
     }
   }
 

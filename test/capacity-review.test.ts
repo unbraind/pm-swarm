@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { runWithAgentSessionContext } from '@unbrained/pm-cli/sdk';
@@ -75,6 +75,30 @@ test('review oversized Git evidence preserves complete paths and exact budget om
   assert.ok(shown.length > 0);
   assert.deepEqual(shown, paths.slice(0, shown.length));
   assert.equal(shown.length + Number(packet.omission_receipt.uncommitted_paths), paths.length);
+});
+
+test('continuation keeps a live fenced holder when evidence packing stalls renewal', async t => {
+  const f = await fixture(t);
+  const id = await f.item(['src/work.ts']);
+  const lane = await f.swarm.start(id);
+  const { item: before } = await f.client.get(id, { depth: 'full' });
+  writeFileSync(join(lane.worktree!, 'uncommitted.ts'), '');
+  const operation = join(f.pmRoot, 'runtime/swarm/operation.json');
+  const clock = Date.now;
+  let stalled = false;
+  const stall = t.mock.method(Date, 'now', () => {
+    if (!stalled && existsSync(operation)) stalled = true;
+    return clock() + (stalled ? 31_000 : 0);
+  });
+  try {
+    const packet = await new SharedTracker(f.swarm).continuation(id, 'receiver', lane.token);
+    assert.equal(stalled, true);
+    assert.deepEqual(packet.context.uncommitted_paths, ['uncommitted.ts']);
+    assert.equal(packet.token, (BigInt(String(before.swarm_token ?? '0')) + 1n).toString());
+    const { item } = await f.client.get(id, { depth: 'full' });
+    assert.equal(item.assignee, 'receiver');
+    assert.equal(item.swarm_token, packet.token);
+  } finally { stall.mock.restore(); }
 });
 
 test('review live intake checks a provider added after an unbound corpus read', async t => {
