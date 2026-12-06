@@ -1,0 +1,24 @@
+id: pm-swarm-deep-1206
+title: Repair Deep runner capacity and oversized continuation fencing
+description: Regression after the published runner-budget change from issue #97. The linked run 47641092996 was canceled before it started. Completed run 47513441614 hit the coverage deadline on all four legs and showed a stale fence during a large Git continuation on Node 22.
+type: Issue
+status: open
+priority: 2
+tags: []
+created_at: "2026-12-06T14:43:57.497Z"
+updated_at: "2026-12-06T14:44:46.885Z"
+author: codex-sol
+comments[1]{created_at,author,text}:
+  "2026-12-06T14:44:28.001Z",codex-sol,"Related historical item pm-swarm-n901 stayed unchanged so reopening a previously shipped repair did not remove its historical changelog row. All four legs in completed run 47513441614 hit the c8 deadline with two workers. This recurrence includes a distinct Git fixture failure. The 13000-path test reproduced swarm_stale_fence and passed after the repair with its exact omission count. The short deterministic clock test and runner/deadline contract each fail against the original code and pass together after the fix. The coverage deadline, all four 100 percent thresholds, and the full npm/Bun matrix remain unchanged. Dedicated standard Ubuntu runners have four cores per leg. Healthy runner headroom is pending exact-head evidence."
+files[6]{path,scope}:
+  .github/workflows/ci-deep.yml,project
+  package.json,project
+  src/assignment-brief.ts,project
+  src/shared-tracker.ts,project
+  test/capacity-review.test.ts,project
+  test/deep-budget-receipt.test.ts,project
+tests[1]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,source_ref}}:
+  node --test --test-concurrency=2 test/capacity-review.test.ts test/deep-budget-receipt.test.ts,project,600,codex-sol,"2026-12-06T14:44:46.582Z",local_mutation,fix/ci-deep-1206
+docs[1]{path,scope}:
+  docs/ci-tiers.md,project
+body: ""

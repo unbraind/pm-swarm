@@ -5,9 +5,10 @@ and deliberately has no path filters. PRs and dispatch run quick hosted tests;
 older PR runs cancel and every job is bounded to 30 minutes. Main pushes,
 dispatch and nightly 02:49 UTC run four distinct deep Node 22/26 × npm/Bun jobs,
 each executing one full gate with a 120 minute timeout and time scale 3. This
-avoids release cron minutes 23/41. Local runners use persistent npm cache and
-preinstalled Bun (version logged). PM_LOCAL_DEEP=off selects hosted fallback;
-per-ref deep concurrency cancels superseded runs. Existing action pins remain.
+avoids release cron minutes 23/41. Each leg runs on a separate standard
+GitHub-hosted Ubuntu runner. Node setup caches npm downloads and Bun is
+installed and logged on each leg. Per-ref deep concurrency cancels superseded
+runs. Existing action pins remain.
 
 | Check | Code PR Node 22 | Code PR Node 26 | Docs/tracker (both) | Deep each leg |
 | --- | --- | --- | --- | --- |
@@ -56,7 +57,7 @@ not a controlled quick/full benchmark. New quick and final CI timings are pendin
 Full local depth is deliberately not run on the overloaded host.
 Companion: pm-cli-website-dyhg.
 
-## Deep leg budget sizing (2026-11-23)
+## Deep leg budget sizing
 
 The deep c8 coverage stage is budgeted explicitly: the `coverageGate` block
 of `package.json` carries `deadlineMs` (the wall-clock budget for the whole
@@ -66,7 +67,7 @@ deep-leg runtime on the runner classes that execute the deep tier — never a
 hidden constant. The worker maximum is capped by the parallelism the runner
 actually exposes (container CPU quotas included), so one manifest value sizes
 every runner class without oversubscribing a smaller host: a 2-CPU container
-runs at most two workers, a 3-CPU Pi container at most three.
+runs at most two workers, while the four-core hosted runner can use four.
 
 After the runner returns, the gate emits a `coverage-gate receipt:` line
 with stage timings (configure, execute, reconcile), the termination reason
@@ -96,16 +97,16 @@ containers capped exactly as the fleet controller admits them):
 | Pi 4B arm64 host, 3-CPU 2.5-GiB container | 3 | 94.0 min | about 816 MiB of 2.5 GiB | 1253/1256 tests; exceeds every budget that fits the 120-minute job |
 | Pi 4B arm64 host (CI evidence, 2-CPU) | 2 | over 60 min | not reached | deadline killed the leg with 825 passing, 39 still active |
 
-The shipped budget is 1.5x the measured x86-64 deep-leg execute stage
+The original budget was 1.5x the measured x86-64 deep-leg execute stage
 (3600000 ms for a 39.5-minute stage, 50 percent headroom) with two workers,
 which saturated both CPUs of the 2-CPU container in both measured runs. The
-Pi 4B class cannot finish the stage inside the deep job even at three
-workers, so it is not an eligible runner class for this package's heavy
-gate: the fleet controller's repository routing keeps pm-swarm's deep jobs
-in the x64 pool (they queue for an admissible slot instead of spilling to a
-runner that cannot finish). Queue starvation on the shared pool is a
-separate capacity problem, tracked in its own item; deep timing records now
-separate it from execution.
+Pi 4B class could not finish the stage inside the deep job even at three
+workers. The larger suite in run 47513441614 hit the 60-minute coverage
+deadline on all four eligible two-worker legs. Standard public Ubuntu VMs
+provide four cores per leg and keep the legs out of the shared fleet queue.
+The worker maximum is four. The one-hour coverage deadline, two-hour job
+deadline, full case counts, and all four 100% thresholds are unchanged.
+Use complete deep receipts to verify headroom on the new runner class.
 
 ## Local quick validation
 

@@ -342,14 +342,14 @@ export class SharedTracker {
   }
 
   /** Bind an ownership-dependent mutation to one checked item generation. */
-  private async owned<T>(id: string, token: string | undefined, operation: (item: Record<string, unknown>, lease: Lease, history: ItemHistoryHead) => Promise<T>, preview?: (item: Record<string, unknown>) => Promise<unknown>): Promise<T> {
+  private async owned<T>(id: string, token: string | undefined, operation: (item: Record<string, unknown>, lease: Lease, history: ItemHistoryHead) => Promise<T>, preview?: (item: Record<string, unknown>) => Promise<unknown>, allowBlocking = false): Promise<T> {
     if (preview !== undefined) {
       const local = await inspectItem(this.engine.pmRoot, this.engine.repo, id);
       if (local !== null) { this.assertFence(local.item, token); assertPrivatePathSafe({ ...local.item, body: local.body }, 'document'); await preview(local.item); }
     }
     return withSwarmLease(this.engine.pmRoot, this.engine.author, async lease => {
       const snapshot = await this.fence(id, token); return operation(snapshot.item, lease, snapshot.historyHead);
-    });
+    }, { allowBlocking });
   }
 
   /** Atomically transfer owner, generation and bounded receiver context in one SDK update. */
@@ -418,6 +418,8 @@ export class SharedTracker {
       const admission = await admitCapacity(this.engine, order, String(item.id), 'brief', retry, existing);
       return buildContinuation(this.engine, item, to, this.nextToken(item), tokenBudget, admission?.capacity ?? null, history);
     };
+    // Packing complete Git evidence can starve the renewal timer. Retain the
+    // live process pin while still checking both generations and the item CAS.
     return this.owned(id, token, async (item, lease, history) => {
       const packet = await prepare(item, history);
       const capacity = advanceCapacity(item, packet.capacity);
@@ -428,7 +430,7 @@ export class SharedTracker {
       } }, admitted => this.engine.client.update(admitted.id, admitted.options), { history, generation: { token: item.swarm_token } }));
       this.tokens.delete(packet.id);
       return packet;
-    }, item => prepare(item));
+    }, item => prepare(item), true);
   }
 
   /** Capture a compact snapshot and append its transfer evidence in the same transaction. */

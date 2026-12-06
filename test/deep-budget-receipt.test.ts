@@ -25,12 +25,29 @@ import { testTime } from "./support/time.ts";
 const repositoryRoot = resolve(import.meta.dirname, "..");
 
 /** Parse the deep workflow strictly, so a syntax error is a contract failure, not a silent gap. */
-function parseDeepWorkflow(): { jobs: { deep: { steps: { name?: string; run?: string; if?: string }[]; "timeout-minutes"?: number } }; permissions: Record<string, string> } {
+function parseDeepWorkflow(): { jobs: { deep: {
+  steps: { name?: string; run?: string; if?: string }[];
+  "timeout-minutes"?: number;
+  "runs-on": string;
+  strategy: { matrix: Record<string, unknown> };
+} }; permissions: Record<string, string> } {
   const document = parseDocument(readFileSync(join(repositoryRoot, ".github/workflows/ci-deep.yml"), "utf8"), { uniqueKeys: true, strict: true });
   assert.deepEqual(document.errors, []);
   assert.deepEqual(document.warnings, []);
   return document.toJS() as ReturnType<typeof parseDeepWorkflow>;
 }
+
+test("deep coverage gets a dedicated four-core runner without extending the gate deadline", () => {
+  const deep = parseDeepWorkflow().jobs.deep;
+  const { coverageGate } = JSON.parse(readFileSync(join(repositoryRoot, "package.json"), "utf8")) as {
+    coverageGate: { deadlineMs: number; testConcurrency: number; thresholds: Record<string, number> };
+  };
+  assert.equal(deep["runs-on"], "ubuntu-latest");
+  assert.deepEqual(deep.strategy.matrix, { "node-version": [22, 26], "package-manager": ["npm", "bun"] });
+  assert.equal(coverageGate.testConcurrency, 4);
+  assert.equal(coverageGate.deadlineMs, 3_600_000);
+  assert.deepEqual(coverageGate.thresholds, { statements: 100, branches: 100, functions: 100, lines: 100 });
+});
 
 /** Write a minimal gate fixture manifest with an explicit budget and worker maximum. */
 function writeManifest(root: string, coverageGate: Record<string, unknown>): void {
