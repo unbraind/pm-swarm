@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import { getHistoryPath, readHistoryEntries } from '@unbrained/pm-cli/sdk';
 import { Capacities, OBSERVATION_MAX_AGE_MS, withStartTransitionObserver, withItemMutationObserver, Swarm, SharedTracker, interruptLane } from '../index.ts';
 import { CAPACITY_FIELD } from '../src/capacity.ts';
+import { StaleFenceError } from '../src/lease.ts';
+import { readItemHistoryHead } from '../src/settings.ts';
 import { fixture } from './helpers.ts';
 import { runProcess } from './process-helpers.ts';
 import { sharedFixture } from './shared-helpers.ts';
@@ -398,6 +400,67 @@ test('host help and the README replay agree with the real non-Git CLI', async t 
   const read = f.cli('swarm', 'brief', task, '--agent', 'worker-2', '--token', '2', '--continuation', '--capacity', 'ollama', '--json');
   assert.equal(read.status, 2);
   assert.match(read.stderr || read.stdout, /Supply --to/);
+});
+
+/** Declare a native observation target at the supplied measurement clock. */
+async function observationFixture(t: TestContext, now: number) {
+  const f = await sharedFixture(t);
+  const capacity = new Capacities(f.shared.engine, () => now);
+  const resetsAt = new Date(now + 3_600_000).toISOString();
+  await capacity.run('runner', { action: 'declare', limit: 100, unit: 'percent', window: '7d', resetsAt });
+  const record = (await f.shared.engine.corpus()).items.find(item => item.tags.includes('swarm-capacity'))!;
+  return { ...f, capacity, record };
+}
+
+test('observation timestamps default only when omitted', async t => {
+  const now = Date.parse('2026-11-25T08:00:00Z');
+  const { capacity, record, ...f } = await observationFixture(t, now);
+  const head = await readItemHistoryHead(f.pmRoot, record.id);
+  const observation = { action: 'observe', source: 'manual', used: 20 };
+  await assert.rejects(capacity.run('runner', { ...observation, at: null }), { code: 'capacity_invalid', message: /ISO timestamp/ });
+  assert.deepEqual(await readItemHistoryHead(f.pmRoot, record.id), head);
+  const earlier = new Date(now - 60_000).toISOString();
+  await capacity.run('runner', { ...observation, at: earlier });
+  await capacity.run('runner', { ...observation, used: 21 });
+  const item = (await f.client.get(record.id)).item;
+  const stored = JSON.parse(String(item[CAPACITY_FIELD]));
+  assert.deepEqual(stored.observations.map((sample: { at: string }) => sample.at), [earlier, new Date(now).toISOString()]);
+});
+
+test('observation reports a partial commit only after the native write', async t => {
+  const sampled = Date.now();
+  const { capacity, record, ...f } = await observationFixture(t, sampled);
+  let now = sampled;
+  const before = await readItemHistoryHead(f.pmRoot, record.id);
+  const originalRefusal = new StaleFenceError('operation');
+  const update = f.client.update.bind(f.client);
+  let write = false;
+  const client = t.mock.method(f.client, 'update', async (...args: Parameters<typeof update>) => {
+    if (!write) throw originalRefusal;
+    const result = await update(...args);
+    now += 30_001;
+    return result;
+  });
+  const clock = t.mock.method(Date, 'now', () => now);
+  const observe = () => capacity.run('runner', { action: 'observe', used: 20, source: 'manual' });
+  try {
+    await assert.rejects(observe, error => error === originalRefusal);
+    assert.deepEqual(await readItemHistoryHead(f.pmRoot, record.id), before);
+    assert.equal((await capacity.run('runner')).used, null);
+    write = true;
+    await assert.rejects(observe, (error: unknown) => {
+      assert.ok(error instanceof Error);
+      assert.equal('code' in error && error.code, 'swarm_partial_commit');
+      assert.match(error.message, /already committed.*pm swarm capacity runner.*before retrying/);
+      assert.ok(error.cause instanceof StaleFenceError);
+      return true;
+    });
+  } finally { client.mock.restore(); clock.mock.restore(); }
+  assert.equal((await readItemHistoryHead(f.pmRoot, record.id)).length, before.length + 1);
+  assert.equal((await capacity.run('runner')).used, 20);
+  const item = (await f.client.get(record.id)).item;
+  const stored = JSON.parse(String(item[CAPACITY_FIELD]));
+  assert.deepEqual(stored.observations, [{ at: new Date(sampled).toISOString(), used: 20, source: 'manual' }]);
 });
 
 test('invalid capacity input is side-effect free and a native peer edit wins a revision race', async t => {

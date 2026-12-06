@@ -1,5 +1,6 @@
 import { capacityCommand } from './capacity-command.ts';
 import { capacityInstant } from './capacity-time.ts';
+import { retainFailureCause } from './failure-cause.ts';
 import { RESOURCE_TAG } from './resources.ts';
 import type { FairPolicy } from './fair-scheduling.ts';
 import { laneCapacityState, interruptions } from './interruption.ts';
@@ -7,7 +8,7 @@ import { normalizeItemId, readSettings, resolveRuntimeStatusRegistry, scanMutati
 import { clientMutationSnapshot } from './inspection.ts';
 import { withSwarmLease } from './lease.ts';
 import type { Lease } from './lease.ts';
-import { assertPrivatePathSafe, commitItemMutation, commitMutation } from './settings.ts';
+import { assertPrivatePathSafe, commitItemMutation, commitMutation, SettingsRefusal } from './settings.ts';
 import type { RuntimeStatusRegistry } from '@unbrained/pm-cli/sdk';
 import type { Swarm } from './swarm.ts';
 
@@ -172,7 +173,7 @@ export function capacityAction(options: Record<string, unknown>, now: number) {
       if (limit === 0) throw new CapacityRefusal('capacity_invalid', 'Supply a positive --limit.');
       return { action: 'declare', limit, unit: label(options.unit, '--unit'), window: windowLength(options.window), resets_at: instant(options.resetsAt, '--resets-at') } as const;
     }
-    case 'observe': return { action: 'observe', observation: { used: amount(options.used, '--used'), source: label(options.source, '--source'), at: instant(options.at ?? new Date(now).toISOString(), '--at') } } as const;
+    case 'observe': return { action: 'observe', observation: { used: amount(options.used, '--used'), source: label(options.source, '--source'), at: instant(options.at === undefined ? new Date(now).toISOString() : options.at, '--at') } } as const;
     case 'policy': return { action: 'policy', policy: capacityPolicy(options.band, options.else, options.forecast) } as const;
   }
 }
@@ -403,6 +404,7 @@ export class Capacities {
     const { pmRoot, author, client } = this.engine;
     assertPrivatePathSafe(author);
     if (scanMutationSecrets(author).length) throw new CapacityRefusal('capacity_invalid', 'Supply a public operator identity.');
+    let observationCommitted = false;
     /** Re-read the selected window while the writer lease is held. */
     const mutate = async (lease?: Lease) => {
       const now = this.clock();
@@ -432,8 +434,16 @@ export class Capacities {
         const options = { author, field, ...(reopening ? { status: statuses.open_status } : {}), message: `Swarm capacity ${change.action}` };
         await commitItemMutation({ id: String(snapshot.item.id), item: snapshot.item, options }, admitted => client.update(admitted.id, admitted.options), { history: snapshot.historyHead });
       }, { announce: false });
+      observationCommitted = change.action === 'observe';
       return result;
     };
-    return change.action === 'status' ? mutate() : withSwarmLease(pmRoot, author, mutate);
+    if (change.action === 'status') return mutate();
+    try { return await withSwarmLease(pmRoot, author, mutate); }
+    catch (error) {
+      if (!observationCommitted) throw error;
+      const inspect = capacityCommand('capacity', name);
+      throw retainFailureCause(new SettingsRefusal('swarm_partial_commit',
+        `A capacity observation already committed. Inspect it with ${inspect} before retrying.`, CAPACITY_FIELD), error);
+    }
   }
 }
