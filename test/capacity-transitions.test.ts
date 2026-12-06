@@ -61,6 +61,12 @@ async function declareCapacity(capacity: Capacities, name: string, resetsAt: str
   await capacity.run(name, { action: 'policy', else: lanes });
 }
 
+/** Transfer an explicitly bound runner lane to the fixture's receiver. */
+async function handoffRunnerLane(f: Awaited<ReturnType<typeof sharedFixture>>, id: string) {
+  const { token } = await f.shared.start(id, {}, true, 'runner');
+  return f.shared.handoff(id, 'receiver', 'Public checkpoint', token);
+}
+
 /** Set the capacity decision clock for one isolated matrix row. */
 function mockCapacityClock(cell: TestContext, now: () => number) {
   const clock = cell.mock.method(Date, 'now', now);
@@ -75,8 +81,7 @@ for (const addSkill of [false, true]) {
     await declareCapacity(new Capacities(f.shared.engine), 'runner', new Date(Date.now() + 3_600_000).toISOString());
     const id = await f.item(['src/fenced-skills.ts']);
     await f.client.update(id, { addTags: ['skill:ts'] });
-    const claim = await f.shared.start(id, {}, true, 'runner');
-    const handoff = await f.shared.handoff(id, 'receiver', 'Public checkpoint', claim.token);
+    const handoff = await handoffRunnerLane(f, id);
     const before = await readItemHistoryHead(f.pmRoot, id);
     let expected = before;
     if (addSkill) {
@@ -578,8 +583,7 @@ test('capacity transitions keep every field coherent', async t => {
       await capacity.run(name, { action: 'policy', else: 1 });
     }
     const id = await f.item(['src/race.ts']);
-    const claim = await f.shared.start(id, {}, true, 'runner');
-    const handoff = await f.shared.handoff(id, 'receiver', 'Public checkpoint', claim.token);
+    const handoff = await handoffRunnerLane(f, id);
     const before = await readItemHistoryHead(f.pmRoot, id);
     const engine = receiver.engine;
     const read = engine.inspectCapacityItems.bind(engine);

@@ -6,22 +6,25 @@ status: open
 priority: 2
 tags[2]: "gh:unbraind/pm-swarm#120","github_author:unbraind"
 created_at: "2026-12-02T18:28:27Z"
-updated_at: "2026-12-06T11:27:23.074Z"
+updated_at: "2026-12-06T11:38:50.981Z"
 author: pm-github
-comments[4]{created_at,author,text}:
+comments[6]{created_at,author,text}:
   "2026-12-06T10:53:25.200Z",codex-sol,Reuse the exact URL-matched item and history from the pending gated import. Preserve the earlier planning snapshot separately and remove its competing sync tag. Exercise all six findings against the current capacity and fenced handoff paths.
   "2026-12-06T11:01:24.841Z",codex-sol,"Revert proofs: original code accepted a null timestamp and a handoff that gained a required skill, and misreported a committed sample as stale fence. Isolated controls made the matrix fail on a successful no-op interrupt, a successful no-op re-declare, a re-declaration with zero admitted lanes, and an interruption clock that ignored the controlled Date. Each restored control passed. The unchanged qualified handoff also resumed without a native write."
   "2026-12-06T11:16:16.321Z",codex-sol,Lint and typecheck passed. The first combined named-file run hit its 12-minute local timeout while the matrix was still progressing with no failed assertions reported. Retry only the named-file command with a 30-minute cap.
   "2026-12-06T11:27:16.956Z",codex-sol,"Linked verification complete: source build and 137 tests passed across capacity, capacity transitions and fair scheduling, with zero failures and skips. The longer retry finished in under 11 minutes. Lint and source and test typecheck passed."
+  "2026-12-06T11:32:03.567Z",codex-sol,Exact-head CI reported a duplicate runner-handoff setup between two tests. Extract a shared fixture while preserving the original native edit race and each new skills assertion.
+  "2026-12-06T11:38:46.466Z",codex-sol,"Shared the runner handoff setup used by the skills and unchanged-binding race tests. All 112 capacity transition tests passed with no skips after the refactor, as did lint and source and test typecheck."
 files[4]{path,scope}:
   src/capacity.ts,project
   src/shared-tracker.ts,project
   test/capacity-transitions.test.ts,project
   test/capacity.test.ts,project
-tests[3]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+tests[4]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
   npm run build && node --test --test-concurrency=2 test/capacity.test.ts test/capacity-transitions.test.ts test/fair-scheduling.test.ts,project,codex-sol,"2026-12-06T11:01:31.295Z",local_mutation,fix/capacity-admission-120-1206
   npm run lint,project,codex-sol,"2026-12-06T11:01:37.685Z",local_mutation,fix/capacity-admission-120-1206
   npm run typecheck,project,codex-sol,"2026-12-06T11:01:42.863Z",local_mutation,fix/capacity-admission-120-1206
+  node --test test/capacity-transitions.test.ts,project,codex-sol,"2026-12-06T11:32:39.142Z",local_mutation,fix/capacity-admission-120-1206
 docs[2]{path,scope,note}:
   .agents/pm/issues/pm-swarm-capacity-minor-followups.toon,project,Earlier planning snapshot
   docs/fair-scheduling-verification.md,project,Shared scheduling and hard skill contract
