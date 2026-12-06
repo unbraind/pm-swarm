@@ -67,6 +67,40 @@ function mockCapacityClock(cell: TestContext, now: () => number) {
   cell.after(() => clock.mock.restore());
 }
 
+for (const addSkill of [false, true]) {
+  const scenario = addSkill ? 'refuses a skill added before the fence' : 'resumes a qualified handoff without a native write';
+  test('scheduled handoff ' + scenario, async t => {
+    const f = await sharedFixture(t);
+    const receiver = new SharedTracker(new Swarm(f.repo, f.pmRoot, f.client, 'receiver'));
+    await declareCapacity(new Capacities(f.shared.engine), 'runner', new Date(Date.now() + 3_600_000).toISOString());
+    const id = await f.item(['src/fenced-skills.ts']);
+    await f.client.update(id, { addTags: ['skill:ts'] });
+    const claim = await f.shared.start(id, {}, true, 'runner');
+    const handoff = await f.shared.handoff(id, 'receiver', 'Public checkpoint', claim.token);
+    const before = await readItemHistoryHead(f.pmRoot, id);
+    let expected = before;
+    if (addSkill) {
+      const ready = receiver.engine.readyCandidates.bind(receiver.engine);
+      t.mock.method(receiver.engine, 'readyCandidates', async (...args: Parameters<typeof ready>) => {
+        const discovery = await ready(...args);
+        await f.client.update(id, { author: 'receiver', addTags: ['skill:rust'] });
+        expected = await readItemHistoryHead(f.pmRoot, id);
+        return discovery;
+      }, { times: 1 });
+    }
+    const resume = () => receiver.schedule({ skills: ['ts'] });
+    if (addSkill) await assert.rejects(resume, { code: 'schedule_skills' });
+    else {
+      const resumed = await resume();
+      assert.equal(resumed.selected, id);
+      assert.equal(resumed.token, handoff.token);
+      assert.equal(resumed.capacity, 'runner');
+    }
+    assert.equal(expected.length, before.length + Number(addSkill));
+    assert.deepEqual(await readItemHistoryHead(f.pmRoot, id), expected);
+  });
+}
+
 test('capacity transitions keep every field coherent', async t => {
   for (const action of transitions) for (const binding of bindings) {
     await t.test(action + ' / ' + binding, async cell => {
@@ -77,6 +111,7 @@ test('capacity transitions keep every field coherent', async t => {
       const fresh = new SharedTracker(new Swarm(f.repo, f.pmRoot, f.client, 'fresh-worker'));
       let now = Date.now();
       const reset = now + 3_600_000;
+      const redeclaredReset = reset + 3_600_000;
       mockCapacityClock(cell, () => now);
       const capacity = new Capacities(engine);
       /** Keep a full one-lane pool meaningful for the fresh-worker check below. */
@@ -120,7 +155,7 @@ test('capacity transitions keep every field coherent', async t => {
       const perform = () => transitionLane(action, {
         owner, receiver, capacity, id, token: claimToken, capacityId,
         finishWindow: () => { now = reset; },
-        declareWindow: () => declare('runner', reset + 3_600_000),
+        declareWindow: () => declare('runner', redeclaredReset),
       });
       let receipt: Awaited<ReturnType<typeof perform>> | undefined;
       if (action.startsWith('reclaim')) {
@@ -140,6 +175,11 @@ test('capacity transitions keep every field coherent', async t => {
       }
       if (item.swarm_handoff !== undefined) assert.equal(JSON.parse(String(item.swarm_handoff)).token, item.swarm_token);
       const stops = interruptions(item);
+      if (action === 'interrupt' && binding === 'live') {
+        assert.deepEqual(stops.map(stop => [stop.agent, stop.token, stop.capacity]),
+          [[owner.engine.author, claimToken, 'runner']], 'The current lane must have a stored stop');
+        assert.equal((await capacity.run('runner')).reported_exhausted, true);
+      }
       for (const stop of stops) {
         if (stop.token === null) continue;
         assert.equal(stop.token, item.swarm_token);
@@ -170,11 +210,16 @@ test('capacity transitions keep every field coherent', async t => {
           continue;
         }
         const view = await capacity.run(name);
+        if (name === 'runner' && action === 're-declare') {
+          assert.equal(view.resets_at, new Date(redeclaredReset).toISOString(), 'Re-declaration must persist the new reset');
+        }
         const stopped = stops.some(stop => stop.token === item.swarm_token && Date.parse(stop.resets_at) > now);
         assert.equal(view.active_lanes, Number(expected === name && !stopped));
         if (name === 'runner' && action === 'policy change' && binding === 'unbound') {
           assert.deepEqual([view.admitted_lane_count, view.available_lanes], [0, 0]);
           await assert.rejects(fresh.start(freshId, {}, true, name), { code: 'capacity_policy_denied' });
+        } else if (name === 'runner' && action === 're-declare' && binding === 'unbound') {
+          assert.equal((await fresh.start(freshId, {}, true, name)).capacity, 'runner');
         } else if (view.available_lanes > 0) {
           const claim = await fresh.start(freshId, {}, true, name);
           assert.equal(claim.capacity, name);
@@ -250,15 +295,14 @@ test('capacity transitions keep every field coherent', async t => {
       const sampled = Date.now();
       const start = sampled + (legacy ? -1_800_000 : 1_800_000);
       const resetsAt = new Date(start + 3_600_000).toISOString();
-      let now = start + 1;
-      mockCapacityClock(cell, () => now);
+      cell.mock.timers.enable({ apis: ['Date'], now: start + 1 });
       const capacity = new Capacities(f.shared.engine);
       await declareCapacity(capacity, 'runner', resetsAt, 1, '1h');
       const id = await f.item(['src/window-stop.ts']);
       const { token } = await f.shared.start(id, {}, true, 'runner');
       const interrupt = () => interruptLane(f.shared.engine, id, token, 'runner', 'capacity_exhausted');
       if (legacy) {
-        now = sampled;
+        cell.mock.timers.setTime(sampled);
         const stop = { capacity: 'runner', agent: f.shared.engine.author, token, reason: 'capacity_exhausted',
           at: new Date(start - 1).toISOString(), resets_at: resetsAt, used: null, forecast: null };
         await f.client.update(id, { field: ['swarm_interruptions=' + JSON.stringify([stop])] });
@@ -273,11 +317,16 @@ test('capacity transitions keep every field coherent', async t => {
         assert.equal((await readItemHistoryHead(f.pmRoot, id)).length, head.length + 1);
       } else {
         const head = await readItemHistoryHead(f.pmRoot, id);
-        now = start - 1;
+        cell.mock.timers.setTime(start - 1);
         await assert.rejects(interrupt, { code: 'capacity_invalid' });
         assert.deepEqual(await readItemHistoryHead(f.pmRoot, id), head);
-        now = start;
+        cell.mock.timers.setTime(start);
         assert.equal((await capacity.run('runner')).reported_exhausted, false);
+        const { interruption } = await interrupt();
+        assert.equal(interruption.at, new Date(start).toISOString());
+        assert.deepEqual(interruptions((await f.client.get(id)).item), [interruption]);
+        assert.equal((await readItemHistoryHead(f.pmRoot, id)).length, head.length + 1);
+        assert.equal((await capacity.run('runner')).reported_exhausted, true);
       }
     });
   }

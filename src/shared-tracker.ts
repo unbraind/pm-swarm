@@ -157,7 +157,7 @@ export class SharedTracker {
         /** Use the selected binding in preview and the checked native binding when resuming. */
         const admit = (stored: unknown) => admitNextCapacity(this.engine, order, receipt.id, parent, dryRun, policy, stored);
         const checked = lease === undefined
-          ? { receipt, admission: await admit(binding) } : await this.resumeIncoming(receipt.id, receipt.token, lease, admit);
+          ? { receipt, admission: await admit(binding) } : await this.resumeIncoming(receipt.id, receipt.token, lease, admit, policy);
         if (lease !== undefined) this.tokens.set(checked.receipt.id, checked.receipt.token);
         return { ...checked.receipt, ...(checked.admission === undefined ? {} : { capacity: checked.admission.capacity }) };
       }
@@ -181,14 +181,16 @@ export class SharedTracker {
     return withSwarmLease(this.engine.pmRoot, this.engine.author, choose);
   }
 
-  /** Recheck the provider under the incoming fence and publish an explicit rebind if needed. */
-  private async resumeIncoming(id: string, token: string, lease: Lease, admit: (stored: unknown) => Promise<CapacityStatus | undefined>) {
+  /** Recheck hard skills and the provider under the incoming fence before a possible rebind. */
+  private async resumeIncoming(id: string, token: string, lease: Lease, admit: (stored: unknown) => Promise<CapacityStatus | undefined>, policy?: FairPolicy) {
     const { item, historyHead } = await this.fence(id, token, true);
     const statuses = resolveRuntimeStatusRegistry((await readSettings(this.engine.pmRoot)).schema);
     if (statusIsTerminal(String(item.status), statuses)) throw new SettingsRefusal('swarm_superseded', 'The handoff became terminal. Refresh ready work before resuming.');
     assertCloseIntentSettled(this.engine, item);
     const stopped = interruptionRefusal(item);
     if (stopped !== undefined) throw stopped;
+    // The incoming fence has already inspected the full native tag list.
+    policy?.handoff({ ...item, tags: item.tags! });
     const receipt = this.handoffReceipt(item, false);
     const admission = await admit(item[LANE_CAPACITY_FIELD]);
     await this.updateCapacity(item, historyHead, lease, admission?.capacity);
