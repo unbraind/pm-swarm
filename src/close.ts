@@ -1,9 +1,9 @@
 import { assertNotCapacity } from './capacity.ts';
 import { retainFailureCause } from './failure-cause.ts';
 import { relative, sep } from 'node:path';
-import { readSettings, resolveRuntimeStatusRegistry, statusIsTerminal, validateWorkspaceTransactionIdentity, getHistoryPath, readHistoryEntries } from '@unbrained/pm-cli/sdk';
+import { readSettings, resolveRuntimeStatusRegistry, statusIsTerminal, validateWorkspaceTransactionIdentity, getHistoryPath } from '@unbrained/pm-cli/sdk';
 import { inspectItem } from './inspection.ts';
-import { CLOSE_INTENT, captureCloseMember, discoverCloseJournal, parseCloseJournal, retiredCloseGeneration } from './close-journal.ts';
+import { CLOSE_INTENT, assertCloseHistoryUnchanged, captureCloseMember, discoverCloseJournal, parseCloseJournal, retiredCloseGeneration } from './close-journal.ts';
 import { applyClose, prepareClose, compensateClose, replayCommittedClose, replayCompensatedClose } from './close-recovery.ts';
 import { StaleFenceError, withSwarmLease } from './lease.ts';
 import { assertPrivatePathSafe, rawDocument, SettingsRefusal } from './settings.ts';
@@ -11,6 +11,7 @@ import { admitCloseProofSettings } from './close-proofs.ts';
 import { RESOURCE_TAG } from './resources.ts';
 import type { CloseJournal } from './close-journal.ts';
 import type { Swarm } from './swarm.ts';
+import type { NativeHistory } from './native-history.ts';
 
 /** Unowned or mismatched close history remains ineligible for automatic recovery. */
 export class CloseRecoveryUnsupported extends SettingsRefusal {
@@ -69,27 +70,27 @@ function admitCloseDocument(engine: Swarm, item: Record<string, unknown>, token:
   return { canonicalId, journal };
 }
 /** Validate both initial and lease-held state through the same request admission path. */
-async function admitCloseRequest(engine: Swarm, item: Record<string, unknown>, note: string, selected: string | undefined, tokens: Map<string, string>): Promise<CloseJournal | undefined> {
+async function admitCloseRequest(engine: Swarm, item: Record<string, unknown>, note: string, selected: string | undefined, tokens: Map<string, string>, history: NativeHistory): Promise<CloseJournal | undefined> {
   const canonicalId = String(item.id);
   refuseLegacyMarker(engine, item);
-  const discovered = await discoverCloseJournal(engine, canonicalId, item[CLOSE_INTENT]);
+  const discovered = await discoverCloseJournal(engine, canonicalId, item[CLOSE_INTENT], undefined, history);
   if (discovered !== undefined && discovered.id !== canonicalId) throw new CloseRecoveryUnsupported(canonicalId, `history/${canonicalId}.jsonl`);
-  const retired = discovered !== undefined && await retiredCloseGeneration(engine, discovered, item);
+  const retired = discovered !== undefined && await retiredCloseGeneration(engine, discovered, item, history);
   const journal = retired ? undefined : discovered;
   if (journal !== undefined && (journal.author !== engine.author || journal.note.trim() !== note || journal.token !== (selected ?? null))) throw new CloseRecoveryUnsupported(canonicalId, `history/${canonicalId}.jsonl`);
   if (journal === undefined) {
     admitCloseProofSettings(await rawDocument(engine.pmRoot));
     admitCloseDocument(engine, item, selected, tokens, resolveRuntimeStatusRegistry((await readSettings(engine.pmRoot)).schema));
-    const history = await readHistoryEntries(getHistoryPath(engine.pmRoot, canonicalId), canonicalId);
-    const closedAt = history.findIndex(record => record.op === 'close');
+    const closedAt = history.entries.findIndex(record => record.op === 'close');
     if (!retired && closedAt !== -1) throw new CloseRecoveryUnsupported(canonicalId, `history/${canonicalId}.jsonl#entry=${closedAt + 1}`);
   }
+  await assertCloseHistoryUnchanged(history);
   return journal;
 }
 /** Replay terminal native receipts before waiting, and again after acquiring the operation lease. */
-function replayCloseRequest(engine: Swarm, journal: CloseJournal | undefined, item: Record<string, unknown>) {
-  if (journal?.phase === 'committed') return replayCommittedClose(engine, journal);
-  if (journal !== undefined && (item[CLOSE_INTENT] === undefined || parseCloseJournal(engine, item[CLOSE_INTENT]).compensation_id !== journal.compensation_id)) return replayCompensatedClose(engine, journal);
+function replayCloseRequest(engine: Swarm, journal: CloseJournal | undefined, item: Record<string, unknown>, history: NativeHistory) {
+  if (journal?.phase === 'committed') return replayCommittedClose(engine, journal, history);
+  if (journal !== undefined && (item[CLOSE_INTENT] === undefined || parseCloseJournal(engine, item[CLOSE_INTENT]).compensation_id !== journal.compensation_id)) return replayCompensatedClose(engine, journal, history);
   return undefined;
 }
 /** Persist a native-field intent before close; resume or compensate only history-certified own work. */
@@ -102,15 +103,15 @@ export async function completeClaim(engine: Swarm, id: string, note: string, tok
   if (local !== null && local.item[CLOSE_INTENT] === undefined) admitCloseDocument(engine, { ...local.item, body: local.body }, token, tokens, statuses);
   const admission = await captureCloseMember(engine, id); const item = admission.item;
   const canonicalId = String(item.id); const selected = token ?? tokens.get(canonicalId);
-  const journal = await admitCloseRequest(engine, item, note, selected, tokens);
-  const replay = replayCloseRequest(engine, journal, item);
+  const journal = await admitCloseRequest(engine, item, note, selected, tokens, admission.history);
+  const replay = replayCloseRequest(engine, journal, item, admission.history);
   if (replay !== undefined) return replay;
   let committed = false;
   try {
     return await withSwarmLease(engine.pmRoot, engine.author, async lease => {
       const current = await captureCloseMember(engine, canonicalId);
-      const refreshed = await admitCloseRequest(engine, current.item, note, selected, tokens);
-      const replay = replayCloseRequest(engine, refreshed, current.item);
+      const refreshed = await admitCloseRequest(engine, current.item, note, selected, tokens, current.history);
+      const replay = replayCloseRequest(engine, refreshed, current.item, current.history);
       if (replay !== undefined) return replay;
       if (refreshed !== undefined) return compensateClose(engine, lease, refreshed);
       const result = await applyClose(engine, lease, await prepareClose(engine, canonicalId, note, current.item.swarm_token, current));

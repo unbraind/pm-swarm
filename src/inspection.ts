@@ -1,5 +1,8 @@
-import { createMutationGuardSdk, discoverExtensions, getActiveExtensionRegistrations, isReadOutputBudgetExceeded, readSettings, resolveItemTypeRegistry, runWithActiveExtensions, getItemAt, readHistoryEntries, getHistoryPath, hashHistoryStream } from '@unbrained/pm-cli/sdk';
-import type { GetResult, GetItemAtResult, PmClient, PmReadOutputBudgetExceeded } from '@unbrained/pm-cli/sdk';
+import { createMutationGuardSdk, discoverExtensions, getActiveExtensionRegistrations, isReadOutputBudgetExceeded, readSettings, resolveItemTypeRegistry, runWithActiveExtensions } from '@unbrained/pm-cli/sdk';
+import type { GetResult, PmClient, PmReadOutputBudgetExceeded } from '@unbrained/pm-cli/sdk';
+import { retainFailureCause } from './failure-cause.ts';
+import { readNativeHistory } from './native-history.ts';
+import type { NativeHistory } from './native-history.ts';
 import type { ItemHistoryHead } from './settings.ts';
 import { SettingsRefusal, assertItemHistoryHead, assertSdkInstance, readItemHistoryHead, requireActiveExtensionRead } from './settings.ts';
 
@@ -25,14 +28,15 @@ export async function liveItemTypes(pmRoot: string, cwd: string, settings: Await
   return runWithActiveExtensions({ cwd, path: pmRoot }, async () => resolveItemTypeRegistry(settings, getActiveExtensionRegistrations()));
 }
 
-/** Inspect current local metadata through the public SDK guard without client cache or usage writes.
- * Service-backed reads remain owned by the host: a null result tells callers to
- * use their bound client, never to interpret a local shadow as provider state.
- */
+/** An undeclared or service-capable extension keeps reads under the bound host. */
+async function hasReadServices(pmRoot: string, cwd: string, settings: Awaited<ReturnType<typeof readSettings>>): Promise<boolean> {
+  const discovered = await discoverExtensions({ pmRoot, cwd, settings });
+  return discovered.effective.some(extension => extension.capabilities === undefined || extension.capabilities.length === 0 || extension.capabilities.includes('services'));
+}
+/** Build a write-free guard only when current reads still belong to the native tracker. */
 async function localGuard(pmRoot: string, cwd: string) {
   const settings = await readSettings(pmRoot);
-  const discovered = await discoverExtensions({ pmRoot, cwd, settings });
-  if (discovered.effective.some(extension => extension.capabilities === undefined || extension.capabilities.length === 0 || extension.capabilities.includes('services'))) return null;
+  if (await hasReadServices(pmRoot, cwd, settings)) return null;
   return createMutationGuardSdk({ pmRoot, settings, typeToFolder: (await liveItemTypes(pmRoot, cwd, settings)).type_to_folder });
 }
 /** Inspect local metadata without client usage receipts; providers always retain their bound client. */
@@ -41,15 +45,16 @@ export async function inspectItem(pmRoot: string, cwd: string, id: string) { ret
 export async function inspectItems(pmRoot: string, cwd: string) { return runWithActiveExtensions({ cwd, path: pmRoot }, async () => (await localGuard(pmRoot, cwd))?.list() ?? null); }
 
 /** Reconstruct an exact SDK history version, including a stable latest head without timestamp guessing. */
-export async function historySnapshot(pmRoot: string, id: string, version?: number): Promise<GetItemAtResult & { version: number; historyHead: ItemHistoryHead }> {
+export async function historySnapshot(pmRoot: string, id: string, version?: number, captured?: NativeHistory) {
   try {
-    const history = await readHistoryEntries(getHistoryPath(pmRoot, id), id);
-    const target = version === undefined ? history.at(-1)?.ts : String(version);
+    const history = captured ?? await readNativeHistory(pmRoot, id);
+    const target = version === undefined ? history.entries.at(-1)?.ts : String(version);
     if (target === undefined) throw new Error('Empty history');
-    const view = await getItemAt(id, target, { pmRoot });
-    if (view.as_of_version === null || (view.history_length !== history.length || version === undefined && view.target.historyIndex !== history.length - 1)) throw new Error('Unstable history version');
-    return { ...view, version: view.as_of_version, historyHead: { length: view.target.historyIndex + 1, hash: hashHistoryStream(history.slice(0, view.target.historyIndex + 1)) } };
-  } catch { throw new SettingsRefusal('swarm_document_changed', 'The item history could not be verified; preserve its document and inspect its native history before retrying.', 'document'); }
+    const view = await history.at(target);
+    if (view.as_of_version === null || version === undefined && view.target.historyIndex !== history.entries.length - 1) throw new Error('Unstable history version');
+    if (captured === undefined) await history.assertUnchanged();
+    return { ...view, version: view.as_of_version, historyHead: history.head(view.target.historyIndex + 1) };
+  } catch (failure) { throw retainFailureCause(new SettingsRefusal('swarm_document_changed', 'The item history could not be verified; preserve its document and inspect its native history before retrying.', 'document'), failure); }
 }
 
 /** Pair the decision document with a native head captured before its read; never refresh a stale baseline. */
@@ -66,6 +71,31 @@ export async function mutationSnapshot<Item extends Record<string, unknown>>(pmR
 /** Resolve immutable native identity from the first version without current-read usage bookkeeping. */
 export async function readItemIdentity(client: Pick<PmClient, 'get'>, id: string): Promise<GetResult> {
   return requireActiveExtensionRead(async () => requireItemRead(await client.get(id, { fields: 'id', at: '1', ...COMPLETE_READ_OUTPUT })));
+}
+
+/** Resolve an alias through the bound host without reading history merely to obtain the id. */
+export async function nativeHistoryIdentity(pmRoot: string, cwd: string, client: Pick<PmClient, 'get' | 'readItemRevision'>, id: string) {
+  if (typeof client.readItemRevision === 'function' && !await hasReadServices(pmRoot, cwd, await readSettings(pmRoot))) {
+    try {
+      const { id: canonicalId } = await requireActiveExtensionRead(() => client.readItemRevision(id));
+      return { canonicalId, needsInitialVersion: true };
+    } catch { /* Keep the established bound historical path for unavailable native identity reads. */ }
+  }
+  return { canonicalId: String((await readItemIdentity(client, id)).item.id), needsInitialVersion: false };
+}
+
+/** Retain the bound identity read's original first-version proof using the captured bytes. */
+export async function nativeHistoryForClient(pmRoot: string, cwd: string, client: Pick<PmClient, 'get' | 'readItemRevision'>, id: string) {
+  const { canonicalId, needsInitialVersion } = await nativeHistoryIdentity(pmRoot, cwd, client, id);
+  const history = await readNativeHistory(pmRoot, canonicalId);
+  if (needsInitialVersion) await history.at('1');
+  return { canonicalId, history, nativeIdentity: needsInitialVersion };
+}
+
+/** Avoid the bound get's derived claim-state history read when the bound identity proved native storage. */
+export async function readRecoveryDocument(pmRoot: string, cwd: string, client: Pick<PmClient, 'get'>, id: string, nativeIdentity: boolean): Promise<GetResult['item']> {
+  const local = nativeIdentity ? await inspectItem(pmRoot, cwd, id) : null;
+  return local === null ? (await readItem(client, id)).item : { ...local.item, body: local.body };
 }
 
 /** Resolve aliases through the bound native client before choosing any history stream. */

@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os';
 import { basename, join, resolve, extname } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { readSettings, resolveRuntimeStatusRegistry, statusIsTerminal, acquireLock, resolveLinkedTestTrustBatch, resolveLinkedTestSourceRef, acknowledgeLinkedTests, nowIso, resolveClaimPrincipal, readHistoryEntries, getHistoryPath, mutateItem } from '@unbrained/pm-cli/sdk';
+import { readSettings, resolveRuntimeStatusRegistry, statusIsTerminal, acquireLock, resolveLinkedTestTrustBatch, resolveLinkedTestSourceRef, acknowledgeLinkedTests, nowIso, resolveClaimPrincipal, mutateItem } from '@unbrained/pm-cli/sdk';
 import type { PmClient, TestResult, ClaimResult } from '@unbrained/pm-cli/sdk';
 import { certifyCompleteListResult, computeActionabilityReport, selectActionableEntries } from '@unbrained/pm-cli/sdk/query';
 import { optionalGitProbe, branchExists, changedFiles, commit, git, missingDrivers, predict, chain, inspectWorktree, registeredWorktrees } from './git.ts';
@@ -25,7 +25,7 @@ import { maximalCleanOrder, minimalConflict } from './order.ts';
 import { lanePathRefusal } from './reap.ts';
 import { commitItemMutation, commitMutation, assertPrivatePathSafe, assertSdkInstance, settings, documentFingerprint, assertMutationReceipt, SettingsRefusal, requireActiveExtensionRead, assertClaimGeneration, assertItemHistoryHead, readItemHistoryHead } from './settings.ts';
 import { admitReceipt } from './receipts.ts';
-import { liveItemTypes, inspectItem, inspectItems, readItem, historySnapshot, clientMutationSnapshot, readItemIdentity } from './inspection.ts';
+import { liveItemTypes, inspectItem, inspectItems, readItem, historySnapshot, clientMutationSnapshot, nativeHistoryForClient } from './inspection.ts';
 import { StaleFenceError, withSwarmLease, retryLock } from './lease.ts';
 import type { Lease } from './lease.ts';
 import type { Candidate, Lane, SwarmSettings } from './types.ts';
@@ -289,21 +289,21 @@ export class Swarm {
 
   /** Verify the acquired native receipt and every later ownership transition without trusting messages. */
   async acquisitionSnapshot(id: string, version: number, expected: Record<string, unknown>, ownSuccessors: ReadonlyMap<number, Record<string, unknown>> = new Map()) {
-    const canonicalId = String((await readItemIdentity(this.client, id)).item.id);
-    const acquired = await historySnapshot(this.pmRoot, canonicalId, version);
-    const current = await historySnapshot(this.pmRoot, canonicalId);
+    const { canonicalId, history } = await nativeHistoryForClient(this.pmRoot, this.repo, this.client, id);
+    const acquired = await historySnapshot(this.pmRoot, canonicalId, version, history);
+    const current = await historySnapshot(this.pmRoot, canonicalId, undefined, history);
     assertClaimGeneration(current.document.metadata.swarm_token, (ownSuccessors.get(current.version) ?? acquired.document.metadata).swarm_token);
     if (documentFingerprint(acquired.document.metadata) !== documentFingerprint(expected)) throw new StaleFenceError('start claim receipt');
-    const history = await readHistoryEntries(getHistoryPath(this.pmRoot, canonicalId), canonicalId);
     let owner = acquired.document.metadata.assignee;
     for (let next = version + 1; next <= current.version; next++) {
-      const point = await historySnapshot(this.pmRoot, canonicalId, next); const entry = history[point.target.historyIndex];
+      const point = await historySnapshot(this.pmRoot, canonicalId, next, history); const entry = history.entries[point.target.historyIndex];
       const own = ownSuccessors.get(next);
       assertClaimGeneration(point.document.metadata.swarm_token, (own ?? acquired.document.metadata).swarm_token);
       if (own === undefined || documentFingerprint({ ...point.document.metadata, body: point.document.body }) !== documentFingerprint(own) || ['claim', 'release', 'restore'].includes(entry.op) || point.document.metadata.assignee !== owner) throw new SettingsRefusal('swarm_superseded', 'A peer changed native ownership history. Preserve its claim and Git resources; refresh its native history before retrying.', 'history');
       owner = point.document.metadata.assignee;
     }
     if (owner !== this.author) throw new StaleFenceError('start claim owner');
+    await history.assertUnchanged();
     return current;
   }
 
@@ -463,7 +463,7 @@ export class Swarm {
       if (refusal !== null) { refused.push({ id: lane.id, reason: refusal }); continue; }
       const missing = !existsSync(path);
       if (matching !== undefined && matching.split('\0').some(field => field.startsWith('locked'))) { refused.push({ id: lane.id, reason: 'Lane worktree is locked' }); continue; }
-      const recovery = await recoveryItem(this.client, snapshots.get(lane.id)!, refused, this.pmRoot);
+      const recovery = await recoveryItem(this.client, snapshots.get(lane.id)!, refused, this.pmRoot, this.repo);
       if (recovery === undefined) continue;
       const { item: current, historyHead } = recovery;
       if (matching !== undefined) cleanup.push({ id: lane.id, action: missing ? 'pruned_registration' : 'removed_worktree' });

@@ -293,7 +293,7 @@ export class SharedTracker {
       for (const lane of await this.sharedLanes(corpus, false)) {
         if (!lane.terminal) continue;
         if (lane.agent !== this.engine.author) { refused.push({ id: lane.id, reason: 'Terminal claim belongs to another agent; use reap --agent with its principal' }); continue; }
-        const recovery = await recoveryItem(this.engine.client, snapshots.get(lane.id)!, refused, this.engine.pmRoot);
+        const recovery = await recoveryItem(this.engine.client, snapshots.get(lane.id)!, refused, this.engine.pmRoot, this.engine.repo);
         if (recovery === undefined) continue;
         const { item: current, historyHead } = recovery;
         if (!dryRun) await lease.write(() => commitItemMutation({ id: lane.id, options: { author: this.engine.author }, item: current }, admitted => this.engine.client.release(admitted.id, admitted.options), { generation: { token: current.swarm_token }, history: historyHead }));
@@ -476,7 +476,7 @@ export class SharedTracker {
         const times = [recorded, observed].map(value => value === undefined ? NaN : Date.parse(value)).filter(Number.isFinite);
         if (times.length === 0) { refused.push({ id: row.id, reason: 'No valid claim or heartbeat timestamp; repair liveness evidence before reclaiming' }); continue; }
         if (Date.now() - Math.max(...times) < staleAfter * 1000) continue;
-        const recovery = await recoveryItem(this.engine.client, row, refused, this.engine.pmRoot);
+        const recovery = await recoveryItem(this.engine.client, row, refused, this.engine.pmRoot, this.engine.repo);
         if (recovery === undefined) continue;
         const { item, historyHead } = recovery;
         if (decimalFencingGeneration(item.swarm_token) === undefined) { refused.push({ id: row.id, reason: 'Malformed swarm_token; repair the fencing generation before reclaiming' }); continue; }
