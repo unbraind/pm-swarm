@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
+import { unlinkSync } from 'node:fs';
 import filesystem from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import { getHistoryPath, getItemAt, readSettings, serializeItemDocument } from '@unbrained/pm-cli/sdk';
+import { getHistoryPath, getItemAt, getItemPath, readSettings, serializeItemDocument } from '@unbrained/pm-cli/sdk';
 import { CLOSE_INTENT, captureCloseMember, discoverCloseJournal, inspectCloseMember, withCloseObserver } from '../src/close-journal.ts';
 import type { CloseJournal } from '../src/close-journal.ts';
 import { recoveryItem } from '../src/recovery.ts';
@@ -88,7 +89,6 @@ test('close recovery confirms a committed member prefix with one native stream r
   assert.deepEqual(closeBytes(f, ids), stable);
 });
 
-
 test('committed close replay makes one native stream read per member', async t => {
   const { f, id, ids, token } = await recoveryFixture(t, 2);
   await f.shared.close(id, NOTE, token);
@@ -134,7 +134,6 @@ test('Git compensation checks acquisition and later successors with one native s
   assert.deepEqual(compensation.counts, [1]);
 });
 
-
 test('a service-capable host still uses its bound reads to recover the canonical member', async t => {
   const { f, id } = await recoveryFixture(t, 0);
   declareService(f);
@@ -144,4 +143,47 @@ test('a service-capable host still uses its bound reads to recover the canonical
   const recovered = await recoveryItem(f.client, item, refused, f.pmRoot, f.repo);
   assert.deepEqual(recovered?.historyHead, historyHead);
   assert.deepEqual(refused, []);
+});
+
+test('member capture refuses a missing native stream before admitting a restore target', async t => {
+  const { f, id } = await recoveryFixture(t, 0);
+  unlinkSync(getHistoryPath(f.pmRoot, id));
+  await assert.rejects(captureCloseMember(f.shared.engine, id), { code: 'swarm_close_recovery_unsupported' });
+  assert.equal((await f.client.get(id)).item[CLOSE_INTENT], undefined);
+});
+
+test('member capture does not accept a peer advance after the decision document read', async t => {
+  const { f, id } = await recoveryFixture(t, 0);
+  const itemPath = getItemPath(f.pmRoot, 'Task', id);
+  const historyPath = getHistoryPath(f.pmRoot, id);
+  const title = 'Public peer edit during member admission';
+  let captured = false; let injected = false;
+  const probe = t.mock.method(filesystem, 'readFile', new Proxy(filesystem.readFile, { async apply(target, receiver, args: unknown[]) {
+    const bytes: unknown = await Reflect.apply(target, receiver, args);
+    if (args[0] === historyPath) captured = true;
+    if (captured && !injected && args[0] === itemPath) {
+      injected = true;
+      f.run('update', id, '--title', title);
+    }
+    return bytes;
+  } })); syncBuiltinESMExports();
+  try { await assert.rejects(captureCloseMember(f.shared.engine, id), { code: 'swarm_superseded' }); }
+  finally { probe.mock.restore(); syncBuiltinESMExports(); }
+  assert.equal(injected, true);
+  const { item } = await f.client.get(id);
+  assert.equal(item.title, title);
+  assert.equal(item[CLOSE_INTENT], undefined);
+});
+
+test('member capture refuses a changed identity from a bound current read', async t => {
+  const { f, id } = await recoveryFixture(t, 0);
+  const other = await f.item(); const stable = closeBytes(f, [id, other]);
+  declareService(f);
+  const get = f.client.get.bind(f.client);
+  t.mock.method(f.client, 'get', async (...args: Parameters<typeof get>) => {
+    const view = await get(...args);
+    return args[1]?.at === undefined && 'item' in view ? { ...view, item: { ...view.item, id: other } } : view;
+  });
+  await assert.rejects(captureCloseMember(f.shared.engine, id), { code: 'swarm_superseded' });
+  assert.deepEqual(closeBytes(f, [id, other]), stable);
 });

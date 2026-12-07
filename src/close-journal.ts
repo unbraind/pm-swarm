@@ -277,11 +277,10 @@ export async function inspectCloseMembers(engine: Swarm, journal: CloseJournal, 
 }
 /** A newer claim retires only a historically certified committed close or final primary restore. */
 
-export async function retiredCloseGeneration(engine: Swarm, journal: CloseJournal, item: Record<string, unknown>, captured?: NativeHistory): Promise<boolean> {
+export async function retiredCloseGeneration(engine: Swarm, journal: CloseJournal, item: Record<string, unknown>, history: NativeHistory): Promise<boolean> {
   const previous = journal.token ?? '0';
   if (!/^\d+$/.test(String(item.swarm_token)) || !/^\d+$/.test(previous) || BigInt(String(item.swarm_token)) <= BigInt(previous)) return false;
   const member = journal.members[0];
-  const history = captured ?? await readNativeHistory(engine.pmRoot, member.id);
   const { entries } = history;
   const inspectThrough = async (through: number) => inspectMember(engine, journal, member, await loadCloseProposals(engine, journal), through, async () => history);
   if (journal.phase === 'committed' && typeof item.assignee === 'string') {
