@@ -22,9 +22,9 @@ for (const member of ['primary', 'dependent']) test(`a legacy checkpoint racing 
   const checkpoint = createHistoryEntry({ nowIso: new Date().toISOString(), author: 'legacy-test', op: 'history_compact_baseline', before: emptyImportedDocument(), after: source.document });
   let injected = false; let retained: ReturnType<typeof closeBytes> | undefined;
   const original = filesystem.readFile;
-  // Replace real disposable history after canonical identity, before the first head read; never substitute an SDK response.
+  // Replace real disposable history after canonical identity, before the captured stream read; never substitute an SDK response.
   const hook = t.mock.method(filesystem, 'readFile', new Proxy(original, { apply(target, receiver, args: unknown[]) {
-    if (!injected && String(args[0]) === path && new Error().stack?.includes('readItemHistoryHead')) {
+    if (!injected && String(args[0]) === path && /readNativeHistory|readItemHistoryHead/.test(new Error().stack ?? '')) {
       injected = true; writeFileSync(path, `${JSON.stringify(checkpoint)}\n`); retained = closeBytes(f, ids);
     }
     return Reflect.apply(target, receiver, args);

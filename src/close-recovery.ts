@@ -5,6 +5,7 @@ import { generateKeyPairSync, randomUUID } from 'node:crypto';
 import type { KeyObject } from 'node:crypto';
 import { acquireLockLease, indexBlockedByIds, deriveMutationTransactionId, runWithAgentSessionContext, validateWorkspaceTransactionIdentity } from '@unbrained/pm-cli/sdk';
 import type { Swarm } from './swarm.ts';
+import type { NativeHistory } from './native-history.ts';
 import type { Lease } from './lease.ts';
 import { commitItemMutation, commitMutation, SettingsRefusal } from './settings.ts';
 import type { CloseFileBytes, CloseInspection, CloseJournal, CloseMember } from './close-journal.ts';
@@ -54,8 +55,8 @@ async function compensationReceipt(engine: Swarm, journal: CloseJournal, states:
   return new CloseCompensation([...restored.keys()], pending, restored);
 }
 /** Check every member before a recovery write; retain exact certified heads for the actual native lock. */
-async function inspectDomain(engine: Swarm, journal: CloseJournal): Promise<Map<string, CloseInspection>> {
-  const { states, pending, failures } = await inspectCloseMembers(engine, journal);
+async function inspectDomain(engine: Swarm, journal: CloseJournal, history?: NativeHistory): Promise<Map<string, CloseInspection>> {
+  const { states, pending, failures } = await inspectCloseMembers(engine, journal, history);
   if (pending.length > 0) {
     const outcome = await compensationReceipt(engine, journal, states, pending);
     throw failures.length > 0 ? retainFailureCause(outcome, failures[0]) : outcome;
@@ -182,10 +183,10 @@ export async function prepareClose(engine: Swarm, id: string, note: string, toke
   return { journal: { protocol: 'swarm-close/v3', compensation_id, id, author: engine.author, token: token === undefined ? null : String(token), note, members, phase: 'applying', post: [], restored: [], public_key: keys.publicKey.export({ type: 'spki', format: 'der' }).toString('hex'), proofs: [] }, snapshots, signer: keys.privateKey };
 }
 /** Replay certified completion before abandoned pins, retiring only its remaining native proof cache. */
-export async function replayCommittedClose(engine: Swarm, journal: CloseJournal): Promise<{ id: string; closed: true; warnings?: string[] }> {
+export async function replayCommittedClose(engine: Swarm, journal: CloseJournal, history?: NativeHistory): Promise<{ id: string; closed: true; warnings?: string[] }> {
   try {
     if (!validCloseResult(journal)) throw new SettingsRefusal('swarm_compensation_partial', 'The committed close receipt cannot be authenticated. Preserve native history and inspect its saved result.', 'close');
-    await inspectDomain(engine, journal);
+    await inspectDomain(engine, journal, history);
     // Dependents were synced before this receipt committed. Their current files now belong to later work.
     await syncCloseMember(engine, journal.id);
     await retireCloseProposals(engine, journal);
@@ -196,8 +197,8 @@ export async function replayCommittedClose(engine: Swarm, journal: CloseJournal)
   }
 }
 /** The final native primary restore is authoritative even when lease cleanup or its return was lost. */
-export async function replayCompensatedClose(engine: Swarm, journal: CloseJournal): Promise<never> {
-  const states = await inspectDomain(engine, journal);
+export async function replayCompensatedClose(engine: Swarm, journal: CloseJournal, history?: NativeHistory): Promise<never> {
+  const states = await inspectDomain(engine, journal, history);
   if (!states.get(journal.id)!.restored) throw new CloseCompensation([], journal.members.map(member => member.id));
   throw await compensationReceipt(engine, journal, states, []);
 }

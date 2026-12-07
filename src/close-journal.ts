@@ -3,11 +3,14 @@ import { readFile } from 'node:fs/promises';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { LANE_CAPACITY_FIELD } from './capacity.ts';
 import { advanceCapacity, INTERRUPTION_FIELD } from './interruption.ts';
-import { deriveMutationTransactionId, getHistoryPath, getItemAt, hashDocument, hashHistoryStream, locateItem, readHistoryEntries, readLocatedItem, readSettings, replayHistoryToTarget, replayToCanonicalItemDocument, validateWorkspaceTransactionIdentity, verifyHistoryEntries } from '@unbrained/pm-cli/sdk';
+import { deriveMutationTransactionId, getHistoryPath, hashDocument, hashHistoryStream, locateItem, readLocatedItem, readSettings, replayHistoryToTarget, replayToCanonicalItemDocument, validateWorkspaceTransactionIdentity, verifyHistoryEntries } from '@unbrained/pm-cli/sdk';
+import type { GetResult } from '@unbrained/pm-cli/sdk';
 import type { Swarm } from './swarm.ts';
 import type { ItemHistoryHead } from './settings.ts';
-import { assertItemHistoryHead, assertPrivatePathSafe, documentFingerprint, SettingsRefusal, syncNativeArtifacts } from './settings.ts';
-import { clientMutationSnapshot, liveItemTypes } from './inspection.ts';
+import { assertItemHistoryHead, assertPrivatePathSafe, assertSdkInstance, documentFingerprint, SettingsRefusal, syncNativeArtifacts } from './settings.ts';
+import { liveItemTypes, nativeHistoryIdentity, readRecoveryDocument } from './inspection.ts';
+import { readNativeHistory } from './native-history.ts';
+import type { NativeHistory } from './native-history.ts';
 import { loadCloseProposals, validCloseResult } from './close-proofs.ts';
 import type { SignedCloseProposal } from './close-proofs.ts';
 
@@ -82,35 +85,61 @@ export async function syncCloseMember(engine: Swarm, id: string, admittedBytes?:
   const { located } = await locateCloseMember(engine, id, admittedBytes);
   await syncNativeArtifacts([located.itemPath, getHistoryPath(engine.pmRoot, id)]);
 }
+/** Pair a bound live read with the one stream captured before it. */
+async function readCloseSnapshot(engine: Swarm, id: string, history: NativeHistory, nativeIdentity: boolean) {
+  const item = await readRecoveryDocument(engine.pmRoot, engine.repo, engine.client, id, nativeIdentity);
+  if (item.id !== id) throw new SettingsRefusal('swarm_superseded', 'Native item identity changed after the checked snapshot. Refresh the canonical document before retrying.', 'history');
+  assertSdkInstance();
+  await assertCloseHistoryUnchanged(history);
+  return { item, historyHead: history.head() };
+}
+/** Retain the independent live snapshot fence without reopening a captured stream. */
+export async function assertCloseHistoryUnchanged(history: NativeHistory): Promise<void> {
+  try { await history.assertUnchanged(); }
+  catch { throw new SettingsRefusal('swarm_superseded', 'Native item history advanced or changed after the checked snapshot. Preserve the peer claim and Git resources; refresh its history before retrying.', 'history'); }
+}
 /** Capture canonical identity, history-before-document admission and the native normalized restore target. */
-export async function captureCloseMember(engine: Swarm, id: string, admit = true) {
-  const snapshot = await clientMutationSnapshot(engine.pmRoot, engine.client, id);
-  const history = await readHistoryEntries(getHistoryPath(engine.pmRoot, String(snapshot.item.id)), String(snapshot.item.id));
-  const view = await getItemAt(String(snapshot.item.id), history.at(-1)!.ts, { pmRoot: engine.pmRoot });
-  if (view.as_of_version === null) throw new SettingsRefusal('swarm_close_recovery_unsupported', 'The native close history has no stable version mapping. Preserve it for explicit inspection.', 'close');
-  const physical = await memberDigests(engine, String(snapshot.item.id));
-  const member: CloseMember = { id: String(snapshot.item.id), version: view.as_of_version, head: snapshot.historyHead, digest: hashDocument(view.document), byte_digest: physical.bytes, document_hash: history.at(-1)!.after_hash };
-  // The native identity read proved ordinal mapping; retaining the same head also retains that mapping.
-  await assertItemHistoryHead(engine.pmRoot, member.id, member.head);
+export async function captureCloseMember(engine: Swarm, id: string, admit = true): Promise<{ item: GetResult['item']; historyHead: ItemHistoryHead; version: number; member: CloseMember; history: NativeHistory }> {
+  assertSdkInstance();
+  const { canonicalId: canonical, needsInitialVersion } = await nativeHistoryIdentity(engine.pmRoot, engine.repo, engine.client, id);
+  const history = await readNativeHistory(engine.pmRoot, canonical);
+  const latest = history.entries.at(-1);
+  if (latest === undefined) throw unavailableCloseHistory();
+  const view = await history.at(latest.ts);
+  if (view.as_of_version === null) throw unavailableCloseVersion();
+  if (needsInitialVersion) await history.at('1');
+  const snapshot = await readCloseSnapshot(engine, canonical, history, needsInitialVersion);
+  const physical = await memberDigests(engine, canonical);
+  const member: CloseMember = { id: canonical, version: view.as_of_version, head: snapshot.historyHead, digest: hashDocument(view.document), byte_digest: physical.bytes, document_hash: latest.after_hash };
+  await assertCloseHistoryUnchanged(history);
   if (physical.document !== member.digest || documentFingerprint(snapshot.item) !== documentFingerprint({ ...view.document.metadata, body: view.document.body })) throw new SettingsRefusal('swarm_document_changed', 'Refresh the complete native lifecycle snapshot before closing.', 'document');
   if (admit) assertPrivatePathSafe(snapshot.item, 'document');
-  return { ...snapshot, member };
+  return { ...snapshot, version: history.entries.length, member, history };
+}
+/** Refuse histories whose native durable version mapping is unavailable. */
+function unavailableCloseVersion(): SettingsRefusal {
+  return new SettingsRefusal('swarm_close_recovery_unsupported', 'The native close history has no stable version mapping. Preserve it for explicit inspection.', 'close');
 }
 /** Find the latest intent even when the final primary restore has removed its field. */
-export async function discoverCloseJournal(engine: Swarm, id: string, current: unknown, admitted?: ItemHistoryHead): Promise<CloseJournal | undefined> {
+export async function discoverCloseJournal(engine: Swarm, id: string, current: unknown, admitted?: ItemHistoryHead, captured?: NativeHistory): Promise<CloseJournal | undefined> {
   const present = current === undefined ? undefined : parseCloseJournal(engine, current);
-  const history = await readHistoryEntries(getHistoryPath(engine.pmRoot, id), id);
-  if (history.length === 0 || admitted !== undefined && hashHistoryStream(history.slice(0, admitted.length)) !== admitted.hash) throw unavailableCloseHistory();
+  const history = captured ?? await readNativeHistory(engine.pmRoot, id);
+  const { entries } = history;
+  if (entries.length === 0 || admitted !== undefined && history.head(admitted.length).hash !== admitted.hash) throw unavailableCloseHistory();
   let latestVersion: number | undefined;
-  for (let index = history.length - 1; index >= 0; index--) {
-    const entry = history[index];
+  for (let index = entries.length - 1; index >= 0; index--) {
+    const entry = entries[index];
     if (entry.op === 'restore' || !entry.patch.some(patch => patch.path.endsWith(`/${CLOSE_INTENT}`))) continue;
-    latestVersion ??= (await getItemAt(id, history.at(-1)!.ts, { pmRoot: engine.pmRoot })).as_of_version ?? undefined;
-    if (latestVersion === undefined) throw new SettingsRefusal('swarm_close_recovery_unsupported', 'The native close history has no stable version mapping. Preserve it for explicit inspection.', 'close');
-    const view = await getItemAt(id, String(latestVersion - history.length + index + 1), { pmRoot: engine.pmRoot });
+    latestVersion ??= (await history.at(entries.at(-1)!.ts)).as_of_version ?? undefined;
+    if (latestVersion === undefined) throw unavailableCloseVersion();
+    const view = await history.at(String(latestVersion - entries.length + index + 1));
     const value = view.document.metadata[CLOSE_INTENT];
-    if (value !== undefined) return parseCloseJournal(engine, value);
+    if (value !== undefined) {
+      await assertCloseHistoryUnchanged(history);
+      return parseCloseJournal(engine, value);
+    }
   }
+  await assertCloseHistoryUnchanged(history);
   return present;
 }
 /** Refuse to infer anything about an intent from an unavailable native audit stream. */
@@ -141,19 +170,20 @@ export async function confirmCloseRestore(engine: Swarm, member: CloseMember, st
   return member.byte_digest === undefined ? 'unverified' : live.bytes === member.byte_digest ? 'exact' : 'different';
 }
 /** Verify an uninterrupted native receipt chain; copied prose, author equality and ABA never suffice. */
-async function inspectMember(engine: Swarm, journal: CloseJournal, member: CloseMember, proofs: readonly SignedCloseProposal[], through?: number): Promise<CloseInspection> {
+async function inspectMember(engine: Swarm, journal: CloseJournal, member: CloseMember, proofs: readonly SignedCloseProposal[], through?: number, load = () => readNativeHistory(engine.pmRoot, member.id)): Promise<CloseInspection> {
   // A committed dependent is certified at its saved post-head, or its pre-head if untouched.
   // Later work belongs to that dependent's owner; only the primary must still match live state.
   through ??= journal.phase === 'committed' && member.id !== journal.id ? journal.post.find(post => post.id === member.id)?.head.length ?? member.head.length : undefined;
-  const current = through === undefined ? await clientMutationSnapshot(engine.pmRoot, engine.client, member.id) : undefined;
-  const canonical = current?.item.id ?? member.id;
-  if (canonical !== member.id) throw new SettingsRefusal('swarm_compensation_partial', 'The recovery member identity is not canonical. Preserve its native history and inspect the close intent.', 'close');
-  const complete = await readHistoryEntries(getHistoryPath(engine.pmRoot, member.id), member.id);
-  const entries = through === undefined ? complete : complete.slice(0, through);
-  const historical = through === undefined ? undefined : await getItemAt(member.id, String(member.version + entries.length - member.head.length), { pmRoot: engine.pmRoot });
-  const snapshot = historical === undefined ? current! : { item: { ...historical.document.metadata, body: historical.document.body }, historyHead: { length: entries.length, hash: hashHistoryStream(entries) } };
+  assertSdkInstance();
+  const identity = through === undefined ? await nativeHistoryIdentity(engine.pmRoot, engine.repo, engine.client, member.id) : undefined;
+  if (identity !== undefined && identity.canonicalId !== member.id) throw new SettingsRefusal('swarm_compensation_partial', 'The recovery member identity is not canonical. Preserve its native history and inspect the close intent.', 'close');
+  const history = await load();
+  if (identity?.needsInitialVersion) await history.at('1');
+  const entries = through === undefined ? history.entries : history.entries.slice(0, through);
+  const historical = through === undefined ? undefined : await history.at(String(member.version + entries.length - member.head.length));
+  const snapshot = historical === undefined ? await readCloseSnapshot(engine, member.id, history, identity?.needsInitialVersion === true) : { item: { ...historical.document.metadata, body: historical.document.body }, historyHead: history.head(entries.length) };
   const foreign = () => new SettingsRefusal('swarm_compensation_partial', `Native history for lifecycle member ${member.id} was superseded. Preserve peer edits; inspect restored and pending members before retrying.`, 'close');
-  if (snapshot.item.id !== member.id || through !== undefined && entries.length !== through || !verifyHistoryEntries(entries).ok || hashHistoryStream(entries.slice(0, member.head.length)) !== member.head.hash || entries.length !== snapshot.historyHead.length || entries[member.head.length - 1]?.after_hash !== member.document_hash) throw foreign();
+  if (snapshot.item.id !== member.id || through !== undefined && (entries.length !== through || historical?.target.historyIndex !== through - 1) || !verifyHistoryEntries(entries).ok || hashHistoryStream(entries.slice(0, member.head.length)) !== member.head.hash || entries.length !== snapshot.historyHead.length || entries[member.head.length - 1]?.after_hash !== member.document_hash) throw foreign();
   const { schema } = await readSettings(engine.pmRoot);
   let changed = false; let restored = false; let forwarded = false; let previous: CloseJournal | undefined; let forwardEnd = member.head.length;
   for (const [offset, entry] of entries.slice(member.head.length).entries()) {
@@ -211,6 +241,7 @@ async function inspectMember(engine: Swarm, journal: CloseJournal, member: Close
   const live = through === undefined && (restored || !changed) ? await memberDigests(engine, member.id) : undefined;
   if (documentFingerprint(snapshot.item) !== documentFingerprint({ ...view.document.metadata, body: view.document.body }) || live !== undefined && live.document !== hashDocument(admitted)) throw foreign();
   if (!changed && live !== undefined && member.byte_digest !== undefined && live.bytes !== member.byte_digest) throw foreign();
+  if (through === undefined) await assertCloseHistoryUnchanged(history);
   return { item: snapshot.item, history: snapshot.historyHead, document_digest: hashDocument(view.document), changed, restored, forwarded };
 }
 /** Verify one member with a freshly authenticated native proposal snapshot. */
@@ -218,10 +249,12 @@ export async function inspectCloseMember(engine: Swarm, journal: CloseJournal, m
   return inspectMember(engine, journal, member, await loadCloseProposals(engine, journal), through);
 }
 /** Authenticate proposals once per complete domain read, retaining every member-level refusal. */
-export async function inspectCloseMembers(engine: Swarm, journal: CloseJournal): Promise<{ states: Map<string, CloseInspection>; pending: string[]; failures: unknown[] }> {
-  const proofs = await loadCloseProposals(engine, journal); const states = new Map<string, CloseInspection>(); const pending: string[] = []; const failures: unknown[] = [];
+export async function inspectCloseMembers(engine: Swarm, journal: CloseJournal, captured?: NativeHistory): Promise<{ states: Map<string, CloseInspection>; pending: string[]; failures: unknown[] }> {
+  const proofs = await loadCloseProposals(engine, journal); let primary = captured === undefined ? undefined : Promise.resolve(captured);
+  const loadPrimary = () => primary ??= readNativeHistory(engine.pmRoot, journal.id);
+  const states = new Map<string, CloseInspection>(); const pending: string[] = []; const failures: unknown[] = [];
   for (const member of journal.members) {
-    try { states.set(member.id, await inspectMember(engine, journal, member, proofs)); }
+    try { states.set(member.id, await inspectMember(engine, journal, member, proofs, undefined, member.id === journal.id ? loadPrimary : undefined)); }
     catch (failure) { pending.push(member.id); failures.push(failure); }
   }
   let origin = states.get(journal.id);
@@ -230,7 +263,7 @@ export async function inspectCloseMembers(engine: Swarm, journal: CloseJournal):
     // still authenticate dependents whose own native restore already finished.
     const post = journal.post.find(row => row.id === journal.id);
     if (post !== undefined) {
-      try { origin = await inspectMember(engine, journal, journal.members[0], proofs, post.head.length); }
+      try { origin = await inspectMember(engine, journal, journal.members[0], proofs, post.head.length, loadPrimary); }
       catch (failure) { failures.push(failure); }
     }
   }
@@ -244,16 +277,18 @@ export async function inspectCloseMembers(engine: Swarm, journal: CloseJournal):
 }
 /** A newer claim retires only a historically certified committed close or final primary restore. */
 
-export async function retiredCloseGeneration(engine: Swarm, journal: CloseJournal, item: Record<string, unknown>): Promise<boolean> {
+export async function retiredCloseGeneration(engine: Swarm, journal: CloseJournal, item: Record<string, unknown>, captured?: NativeHistory): Promise<boolean> {
   const previous = journal.token ?? '0';
   if (!/^\d+$/.test(String(item.swarm_token)) || !/^\d+$/.test(previous) || BigInt(String(item.swarm_token)) <= BigInt(previous)) return false;
   const member = journal.members[0];
-  const entries = await readHistoryEntries(getHistoryPath(engine.pmRoot, member.id), member.id);
+  const history = captured ?? await readNativeHistory(engine.pmRoot, member.id);
+  const { entries } = history;
+  const inspectThrough = async (through: number) => inspectMember(engine, journal, member, await loadCloseProposals(engine, journal), through, async () => history);
   if (journal.phase === 'committed' && typeof item.assignee === 'string') {
     if (!validCloseResult(journal)) return false;
     const committed = entries.findIndex(entry => entry.op === 'update' && entry.agent_episode?.id === closeEpisode(journal, 'journal', journal));
-    return committed >= 0 && (await inspectCloseMember(engine, journal, member, committed + 1)).changed;
+    return committed >= 0 && (await inspectThrough(committed + 1)).changed;
   }
   const index = entries.findIndex((entry, index) => index >= member.head.length && entry.op === 'restore' && entry.agent_episode?.id === closeEpisode(journal, 'restore', member));
-  return index >= 0 && (await inspectCloseMember(engine, journal, member, index + 1)).restored;
+  return index >= 0 && (await inspectThrough(index + 1)).restored;
 }

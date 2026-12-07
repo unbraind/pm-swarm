@@ -84,6 +84,11 @@ native receipt supplies the missing progress on retry. If the final primary
 restore removes the intent field or restores an older committed intent, retained
 native history still supplies the newest plan and final receipt. Discovery skips
 restore-entry values so an older restored field cannot mask newer compensation.
+Each recovery preparation reads a native stream once and reuses its entries for
+point-in-time projections and prefix receipts. The SDK replay verifies the
+recorded hashes before canonicalization. If replay or projection is unavailable,
+the SDK point-in-time fallback must still match the captured stream. These
+snapshots never replace the fresh history checks in native writer locks.
 The SDK-normalized document, including timestamps, returns to the pre-close
 version. A separate optional `byte_digest` in the immutable member plan
 records the SHA-256 of the native file at admission. Recheck it under the
