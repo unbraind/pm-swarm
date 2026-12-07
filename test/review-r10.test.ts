@@ -1,12 +1,37 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import filesystem from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import type { TestContext } from 'node:test';
+import { getHistoryPath, getItemPath } from '@unbrained/pm-cli/sdk';
 import { heartbeatPath } from '../src/lease.ts';
 import { SharedTracker } from '../src/shared-tracker.ts';
 import { Swarm } from '../src/swarm.ts';
 import { fixture } from './helpers.ts';
 import { sharedFixture } from './shared-helpers.ts';
+
+/** Inject a real peer change at the decision document read, after the native baseline was read. */
+async function duringRecoveryRead<T>(t: TestContext, pmRoot: string, ids: string[], timing: 'before' | 'after', observe: (id: string) => Promise<void>, operation: () => Promise<T>): Promise<T> {
+  const histories = new Map(ids.map(id => [getHistoryPath(pmRoot, id), id]));
+  const items = new Map(ids.map(id => [getItemPath(pmRoot, 'Task', id), id]));
+  const ready = new Set<string>(); const observed = new Set<string>();
+  const hook = t.mock.method(filesystem, 'readFile', new Proxy(filesystem.readFile, { async apply(target, receiver, args: unknown[]) {
+    const path = String(args[0]);
+    const reading = histories.get(path);
+    if (reading !== undefined) ready.add(reading);
+    const id = items.get(path);
+    if (id === undefined || !ready.has(id) || observed.has(id)) return Reflect.apply(target, receiver, args);
+    observed.add(id);
+    if (timing === 'before') await observe(id);
+    const bytes: unknown = await Reflect.apply(target, receiver, args);
+    if (timing === 'after') await observe(id);
+    return bytes;
+  } })); syncBuiltinESMExports();
+  try { return await operation(); }
+  finally { hook.mock.restore(); syncBuiltinESMExports(); }
+}
 
 for (const destination of [undefined, 'recovery-worker']) {
   test(`reclaim preserves fresh SDK changes before ${destination ?? 'pool'} transfer`, async t => {
@@ -23,26 +48,20 @@ for (const destination of [undefined, 'recovery-worker']) {
     const control = await f.item(['unchanged']); await f.client.claim(control, { author: 'stale-worker' });
     await f.client.update(control, { field: [`swarm_claimed_at=${old}`, 'swarm_token=1'] });
     const get = f.client.get.bind(f.client); const snapshots = new Map<string, { item: unknown; history: string }>();
-    f.client.get = async (...args) => {
-      const index = ids.indexOf(args[0]);
-      if (index !== -1 && args[1]?.depth === 'full' && !snapshots.has(args[0])) {
-        const id = args[0];
-        switch (mutations[index]) {
-          case 'owner': f.run('update', id, '--assignee', 'replacement-worker'); break;
-          case 'token': await f.client.update(id, { field: ['swarm_token=2'] }); break;
-          case 'claim timestamp': await f.client.update(id, { field: [`swarm_claimed_at=${new Date().toISOString()}`] }); break;
-          case 'closed': await f.client.update(id, { status: 'closed', message: 'Completed outside swarm' }); break;
-          case 'nonterminal status': await f.client.update(id, { status: 'in_progress' }); break;
-          case 'revision': await f.client.update(id, { comment: ['Fresh external progress'] }); break;
-          case 'branch': await f.client.update(id, { field: ['swarm_branch=swarm/external'] }); break;
-          case 'base': await f.client.update(id, { field: ['swarm_base=external-base'] }); break;
-          case 'target': await f.client.update(id, { field: ['swarm_base_ref=external-target'] }); break;
-        }
-        snapshots.set(id, { item: (await get(id, { depth: 'full' })).item, history: readFileSync(join(f.pmRoot, 'history', `${id}.jsonl`), 'utf8') });
+    const result = await duringRecoveryRead(t, f.pmRoot, ids, 'before', async id => {
+      switch (mutations[ids.indexOf(id)]) {
+        case 'owner': f.run('update', id, '--assignee', 'replacement-worker'); break;
+        case 'token': await f.client.update(id, { field: ['swarm_token=2'] }); break;
+        case 'claim timestamp': await f.client.update(id, { field: [`swarm_claimed_at=${new Date().toISOString()}`] }); break;
+        case 'closed': await f.client.update(id, { status: 'closed', message: 'Completed outside swarm' }); break;
+        case 'nonterminal status': await f.client.update(id, { status: 'in_progress' }); break;
+        case 'revision': await f.client.update(id, { comment: ['Fresh external progress'] }); break;
+        case 'branch': await f.client.update(id, { field: ['swarm_branch=swarm/external'] }); break;
+        case 'base': await f.client.update(id, { field: ['swarm_base=external-base'] }); break;
+        case 'target': await f.client.update(id, { field: ['swarm_base_ref=external-target'] }); break;
       }
-      return get(...args);
-    };
-    const result = await f.shared.reclaim(60, destination);
+      snapshots.set(id, { item: (await get(id, { depth: 'full' })).item, history: readFileSync(getHistoryPath(f.pmRoot, id), 'utf8') });
+    }, () => f.shared.reclaim(60, destination));
     assert.deepEqual(result.recovered.map(row => row.id), [control]); assert.deepEqual(result.refused, []);
     assert.equal(snapshots.size, ids.length);
     for (const id of ids) {
@@ -60,17 +79,13 @@ for (const change of ['fresh heartbeat', 'stale heartbeat', 'invalid heartbeat',
     const path = heartbeatPath(f.pmRoot, owner); writeFileSync(path, JSON.stringify({ heartbeat: old }));
     const history = join(f.pmRoot, 'history', `${id}.jsonl`); const before = readFileSync(history, 'utf8');
     const get = f.client.get.bind(f.client); let observed = false;
-    f.client.get = async (...args) => {
-      const result = await get(...args);
-      if (args[0] === id && args[1]?.depth === 'full') {
-        observed = true;
-        if (change === 'fresh heartbeat') await new SharedTracker(new Swarm(f.repo, f.pmRoot, f.client, owner)).heartbeat();
-        else if (change === 'removed heartbeat') unlinkSync(path);
-        else writeFileSync(path, JSON.stringify({ heartbeat: change === 'stale heartbeat' ? later : 'invalid' }));
-      }
-      return result;
-    };
-    const result = await f.shared.reclaim(60); assert.ok(observed);
+    const result = await duringRecoveryRead(t, f.pmRoot, [id], 'after', async () => {
+      observed = true;
+      if (change === 'fresh heartbeat') await new SharedTracker(new Swarm(f.repo, f.pmRoot, f.client, owner)).heartbeat();
+      else if (change === 'removed heartbeat') unlinkSync(path);
+      else writeFileSync(path, JSON.stringify({ heartbeat: change === 'stale heartbeat' ? later : 'invalid' }));
+    }, () => f.shared.reclaim(60));
+    assert.ok(observed);
     if (change === 'fresh heartbeat') {
       assert.deepEqual(result.recovered, []); assert.equal(readFileSync(history, 'utf8'), before);
       assert.equal((await get(id)).claim_state?.assignee, owner);

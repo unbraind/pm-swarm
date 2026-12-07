@@ -53,7 +53,8 @@ function writeInventory(): string[] {
         const expression = node.callee!;
         const method = expression.type === 'MemberExpression' ? expression.property?.name ?? '' : expression.name ?? '';
         const receiver = expression.type === 'MemberExpression' ? text(expression.object) : '';
-        const writer = (/(?:^|\.)client$/.test(receiver) && !['get', 'listAllComplete'].includes(method) && !(method === 'run' && text(node.arguments?.[0]) === "'test'" && /list:\s*true/.test(text(node.arguments?.[1]))))
+        // The SDK revision probe resolves identity without mutating the item or history.
+        const writer = (/(?:^|\.)client$/.test(receiver) && !['get', 'listAllComplete', 'readItemRevision'].includes(method) && !(method === 'run' && text(node.arguments?.[0]) === "'test'" && /list:\s*true/.test(text(node.arguments?.[1]))))
           || (receiver === 'sdk' && method !== 'isItemNotFoundError') || (receiver.endsWith('.backend') && method === 'transact')
           || ['acquireLock', 'acquireLockLease', 'acknowledgeLinkedTests', 'runLinkedTests', 'commitItemMutations', 'commitWorkspaceTransaction', 'commitItemCompletion', 'mutateItem'].includes(method);
         if (writer) {
