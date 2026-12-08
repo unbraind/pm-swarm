@@ -5,7 +5,7 @@ import { syncBuiltinESMExports } from 'node:module';
 import { getHistoryPath, readHistoryEntries } from '@unbrained/pm-cli/sdk';
 import { Capacities, SharedTracker, Swarm, interruptLane } from '../index.ts';
 import { capacityAction, capacityOrder, CAPACITY_FIELD } from '../src/capacity.ts';
-import { buildContinuation } from '../src/continuation.ts';
+import { projectedMutationSnapshot } from '../src/inspection.ts';
 import { interruptions, INTERRUPTION_FIELD } from '../src/interruption.ts';
 import { readItemHistoryHead } from '../src/settings.ts';
 import { fixture } from './helpers.ts';
@@ -143,10 +143,10 @@ test('Git capacity next preserves previews and continuation can retain an unmoun
   assert.equal((await f.swarm.next(undefined, true, undefined, 'runner')).capacity, 'runner');
   const lane = await f.swarm.next(undefined, false, undefined, 'runner');
   assert.equal(lane.id, id);
-  const head = await readItemHistoryHead(f.pmRoot, id);
-  await f.client.update(id, { comment: ['New peer context'] });
-  const item = (await f.client.get(id, { depth: 'full' })).item;
-  await assert.rejects(buildContinuation(f.swarm, item, 'receiver', '2', 800, 'runner', head), /Native history advanced/);
+  await assert.rejects(projectedMutationSnapshot(f.pmRoot, id, async () => {
+    await f.client.update(id, { comment: ['New peer context'] });
+    return (await f.client.get(id, { depth: 'full' })).item;
+  }), /Native history advanced/);
   git(f.repo, ['worktree', 'remove', lane.worktree!]);
   const packet = await new SharedTracker(f.swarm).continuation(id, 'receiver', lane.token);
   assert.equal(packet.git_worktree_available, false);

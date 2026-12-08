@@ -1,12 +1,11 @@
-import { getItemAt, getHistoryPath, readHistoryEntries, hashHistoryStream } from '@unbrained/pm-cli/sdk';
 import type { ItemDocument } from '@unbrained/pm-cli/sdk';
 import { assertBriefBudget, assertBriefIdentitySafe, packBrief } from './assignment-brief.ts';
 import { currentInterruption } from './interruption.ts';
 import type { CapacityInterruption } from './interruption.ts';
 import { git, gitRecords, commit, branchExists, registeredWorktrees, inspectWorktree, unavailableWorktree } from './git.ts';
 import type { WorktreeUnavailableReason } from './git.ts';
-import { SettingsRefusal, readItemHistoryHead } from './settings.ts';
-import type { ItemHistoryHead } from './settings.ts';
+import type { NativeHistory } from './native-history.ts';
+import { SettingsRefusal } from './settings.ts';
 import type { Swarm } from './swarm.ts';
 import { repositoryRoot } from './workspace.ts';
 
@@ -81,38 +80,40 @@ function addedRows(before: Evidence[], after: Evidence[]): Evidence[] {
 }
 
 /** Read the exact history paired with this owned document and project changes after its claim. */
-async function laneHistory(engine: Swarm, item: Record<string, unknown>, expected?: ItemHistoryHead) {
-  const id = String(item.id);
-  const head = expected ?? await readItemHistoryHead(engine.pmRoot, id);
-  const history = await readHistoryEntries(getHistoryPath(engine.pmRoot, id), id);
-  if (history.length !== head.length || hashHistoryStream(history) !== head.hash) {
-    throw new SettingsRefusal('swarm_superseded', 'Native history advanced while preparing the continuation. Retry with the current lane token.');
-  }
+async function laneHistory(item: Record<string, unknown>, projection: NativeHistory) {
+  const { entries } = projection;
   const token = item.swarm_token;
-  const changes = history.map(entry => entry.patch);
-  const index = changes.map((patch, i) => token === undefined ?
-    history[i].op === 'claim' && patch.some(op => op.path === '/metadata/assignee' && op.value === item.assignee) :
-    patch.some(op => op.path === '/metadata/swarm_token' && op.value === token)).lastIndexOf(true);
+  let index = entries.length - 1;
+  for (; index >= 0; index--) {
+    const { op, patch } = entries[index];
+    if (token === undefined ? op === 'claim' && patch.some(change => change.path === '/metadata/assignee' && change.value === item.assignee) :
+      patch.some(change => change.path === '/metadata/swarm_token' && change.value === token)) break;
+  }
   if (index < 0) throw new SettingsRefusal('swarm_document_changed', 'Inspect the native claim history before transferring this lane.');
-  const baseline = await getItemAt(id, String(index + 1), { pmRoot: engine.pmRoot });
-  const activity: Activity[] = [];
-  const previous = new Map(COLLECTIONS.map(name => [name, evidence(baseline.document.metadata, name)]));
-  for (let i = index + 1; i < history.length; i++) {
-    const affected = COLLECTIONS.filter(name => changes[i].some(op => op.path === '' || op.path === '/metadata' ||
+  const changes: { index: number; affected: readonly Collection[] }[] = [];
+  for (let i = index + 1; i < entries.length; i++) {
+    const affected = COLLECTIONS.filter(name => entries[i].patch.some(op => op.path === '' || op.path === '/metadata' ||
       op.path === '/metadata/' + name || op.path.startsWith('/metadata/' + name + '/')));
-    if (affected.length === 0) continue;
-    const revision = await getItemAt(id, String(i + 1), { pmRoot: engine.pmRoot });
+    if (affected.length !== 0) changes.push({ index: i, affected });
+  }
+  const activity: Activity[] = [];
+  const previous = new Map<Collection, Evidence[]>();
+  let step = -1;
+  for await (const document of projection.documentsAt([index + 1, ...changes.map(change => change.index + 1)])) {
+    const { index: i, affected } = changes[step++] ?? { index, affected: COLLECTIONS };
     for (const name of affected) {
-      const old = previous.get(name)!;
-      const current = evidence(revision.document.metadata, name);
-      const kind: Activity['kind'] = name === 'files' ? history[i].message === SYNC_HISTORY_MESSAGE ? 'synced_path' : 'linked_file' : name === 'comments' ? 'comment' : 'test';
-      const at = history[i].ts;
-      activity.push(...addedRows(old, current).map(row => ({ ...row, at, kind, action: 'added' as const })));
-      activity.push(...addedRows(current, old).map(row => ({ ...row, at, kind, action: 'removed' as const })));
+      const current = evidence(document.metadata, name);
+      const old = previous.get(name);
+      if (old !== undefined) {
+        const kind: Activity['kind'] = name === 'files' ? entries[i].message === SYNC_HISTORY_MESSAGE ? 'synced_path' : 'linked_file' : name === 'comments' ? 'comment' : 'test';
+        const at = entries[i].ts;
+        activity.push(...addedRows(old, current).map(row => ({ ...row, at, kind, action: 'added' as const })));
+        activity.push(...addedRows(current, old).map(row => ({ ...row, at, kind, action: 'removed' as const })));
+      }
       previous.set(name, current);
     }
   }
-  return { claim_started_at: history[index].ts, activity };
+  return { claim_started_at: entries[index].ts, activity };
 }
 
 /** Available Git evidence and the reason when a checkout cannot supply paths. */
@@ -145,12 +146,12 @@ async function gitEvidence(engine: Swarm, item: Record<string, unknown>): Promis
 }
 
 /** Build and admit a budgeted receiver packet before changing the current ownership generation. */
-export async function buildContinuation(engine: Swarm, item: Record<string, unknown>, to: string, token: string, token_budget: number, capacity: string | null, expected?: ItemHistoryHead): Promise<ContinuationPacket> {
+export async function buildContinuation(engine: Swarm, item: Record<string, unknown>, to: string, token: string, token_budget: number, capacity: string | null, history: NativeHistory): Promise<ContinuationPacket> {
   const id = String(item.id);
   const from = engine.author;
   const interruption = currentInterruption(item) ?? null;
   assertBriefIdentitySafe({ id, from, to, token, capacity, interruption });
-  const { claim_started_at, activity } = await laneHistory(engine, item, expected);
+  const { claim_started_at, activity } = await laneHistory(item, history);
   const { git_worktree_available, git_worktree_unavailable_reason, commits, uncommitted_paths } = await gitEvidence(engine, item);
   const packet: ContinuationPacket = {
     id, from, to, token, token_budget, claim_started_at, interruption, capacity, acceptance_state: 'unverified',

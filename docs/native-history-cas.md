@@ -7,20 +7,32 @@ Document equality or a `swarm_token` alone cannot detect release/claim/restore
 ABA: a peer can recreate the same bytes and token while history still advances.
 A changed head produces `swarm_superseded` and preserves the peer's claim.
 
-IDs are resolved through the exact host-bound native `get()` before selecting a
-history stream, including short IDs and service-capable contexts. Identity-only
-resolution uses the SDK mutation-free first-version identity projection, separate
-from the authoritative decision read after the baseline.
-It never refreshes a baseline after reading a decision document.
+Ordinary mutations resolve IDs through the exact host-bound native `get()` before
+selecting a history stream, including short IDs and service-capable contexts.
+Identity-only resolution uses the SDK mutation-free first-version identity
+projection, separate from the authoritative decision read after the baseline.
+No mutation refreshes its baseline after reading a decision document.
 
 | Mutation | Guard |
 | --- | --- |
 | Shared and Git start, sync, handoff | Native canonical identity, head-before-document snapshot and locked full-document admission |
+| Continuation transfer | One native history projection for preflight, a fresh one under the swarm lease, and the same locked native writer guard |
 | Resource reserve, renew, publish, release | Same canonical snapshot and native writer guard |
 | Plan witness | Bound native identity plus the same admission; revision conflicts re-evaluate from a fresh decision |
 | Acquired-claim release | Exact native acquisition version, observed own successors and current history head |
 | Git cleanup | The native item lock spans the head check and branch/worktree deletion |
 | Fresh close | Durable native-field intent, primary and related-item admission, and history-certified compensation |
+
+For continuation on a native tracker, each preparation reads the stream once.
+It captures the file revision before reading the history and checks it after
+reading the decision document. Inside the lease, the bound SDK confirms the
+canonical ID and complete document hash without requesting derived claim state.
+Claim and activity selectors use the same captured entries. The SDK verifies the
+longest selected prefix before reconstructing the selected snapshots, with exact
+point-in-time checks for bridged or unusual histories. The separate native writer
+lock still compares the admitted stream length and hash against a fresh read.
+Service-capable contexts and SDKs without a bound revision read retain the
+existing bound snapshot path.
 
 Cleanup may advance only through successors this invocation observed from native
 commit hooks. Unobserved history, copied messages or restored preimages never

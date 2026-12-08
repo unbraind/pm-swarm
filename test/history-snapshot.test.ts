@@ -3,8 +3,8 @@ import fs from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import { readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { createHistoryEntry, emptyImportedDocument, getHistoryPath, getItemAt, getSettingsPath, runWithConfigurationOnlySettings } from '@unbrained/pm-cli/sdk';
-import { historySnapshot } from '../src/inspection.ts';
+import { createHistoryEntry, emptyImportedDocument, getHistoryPath, getItemAt, getSettingsPath, readHistoryEntries, runWithConfigurationOnlySettings, sealHistoryRecord } from '@unbrained/pm-cli/sdk';
+import { historySnapshot, projectedMutationSnapshot } from '../src/inspection.ts';
 import { readNativeHistory } from '../src/native-history.ts';
 import { SettingsRefusal } from '../src/settings.ts';
 import { sharedFixture } from './shared-helpers.ts';
@@ -43,7 +43,42 @@ test('compacted snapshots keep their durable version addresses', async t => {
   assert.notEqual(native.as_of_version, stream.entries.length);
   assert.deepEqual(await stream.at(latest.ts), native);
   assert.deepEqual(await stream.at(String(native.as_of_version)), await getItemAt(id, String(native.as_of_version), { pmRoot: f.pmRoot }));
+  for await (const document of stream.documentsAt([native.as_of_version!])) assert.deepEqual(document, native.document);
   await assert.rejects(historySnapshot(f.pmRoot, id, 1), SettingsRefusal);
+});
+
+test('batch replay retains SDK replies for legacy baselines, inexact snapshots and invalid bridges', async t => {
+  const f = await sharedFixture(t);
+  const id = await f.item();
+  await f.client.update(id, { title: 'Later public revision' });
+  const path = getHistoryPath(f.pmRoot, id);
+  const [first, second] = await readHistoryEntries(path, id);
+  const baseline = (await getItemAt(id, '1', { pmRoot: f.pmRoot })).document;
+  const later = (await getItemAt(id, '2', { pmRoot: f.pmRoot })).document;
+  const legacy = createHistoryEntry({ nowIso: first.ts, author: 'legacy-test', op: 'update', before: emptyImportedDocument(), after: baseline });
+  writeFileSync(path, `${JSON.stringify(legacy)}\n${JSON.stringify(second)}\n`);
+  const recovered = [];
+  for await (const document of (await readNativeHistory(f.pmRoot, id)).documentsAt([1, 2])) recovered.push(document);
+  assert.deepEqual(recovered, [baseline, later]);
+
+  for (const [entries, diagnostic] of [
+    [[sealHistoryRecord({ ...first, replay_inexact: true }), second], /historical state cannot be reconstructed/],
+    [[first, sealHistoryRecord({ ...second, bridge: { version: 1, breaks: [], segment_digest: second.after_hash } })], /History cannot be replayed/],
+  ] as const) {
+    writeFileSync(path, entries.map(entry => JSON.stringify(entry)).join('\n') + '\n');
+    await assert.rejects(getItemAt(id, entries[0].replay_inexact ? '1' : '2', { pmRoot: f.pmRoot }), diagnostic);
+    const projections = (await readNativeHistory(f.pmRoot, id)).documentsAt([1, 2]);
+    if (entries[0].replay_inexact !== true) assert.deepEqual((await projections.next()).value, baseline);
+    await assert.rejects(projections.next(), diagnostic);
+  }
+});
+
+test('a projected decision refuses a different document identity and an unreadable history stream', async t => {
+  const f = await sharedFixture(t);
+  const id = await f.item();
+  await assert.rejects(projectedMutationSnapshot(f.pmRoot, id, async () => ({ id: 'public-other-item' })), { code: 'swarm_superseded' });
+  writeFileSync(getHistoryPath(f.pmRoot, id), 'history is not JSON\n');
+  await assert.rejects(projectedMutationSnapshot(f.pmRoot, id, async () => ({ id })), { code: 'swarm_superseded' });
 });
 
 test('a retained legacy checkpoint cannot supply a stable ordinal', async t => {

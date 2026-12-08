@@ -7,18 +7,20 @@ import { assertNotCapacity, assertStartWorkItem, admitCapacity, admitNextCapacit
 import type { ItemHistoryHead } from './settings.ts';
 import { scheduleNext } from './fair-scheduling.ts';
 import type { FairPolicy, ScheduleOptions, ScheduleReceipt } from './fair-scheduling.ts';
-import { readSettings, resolveRuntimeStatusRegistry, statusIsTerminal } from '@unbrained/pm-cli/sdk';
+import { hashDocument, readSettings, resolveRuntimeStatusRegistry, statusIsTerminal } from '@unbrained/pm-cli/sdk';
 import { footprintPath, itemFootprint, partition } from './planner.ts';
 import { footprintOverlaps, selectNext } from './selection.ts';
-import { assertItemHistoryHead, commitItemMutation, assertPrivatePathSafe, settings, SettingsRefusal } from './settings.ts';
+import { assertItemHistoryHead, assertMatchingHistoryHead, assertMutationReceipt, commitItemMutation, assertPrivatePathSafe, requireActiveExtensionRead, settings, SettingsRefusal } from './settings.ts';
 import { Swarm } from './swarm.ts';
 import { heartbeatPath, readRuntime, StaleFenceError, touchHeartbeat, withSwarmLease } from './lease.ts';
 import type { Lease } from './lease.ts';
 import type { SwarmSettings } from './types.ts';
 import { RESOURCE_TAG } from './resources.ts';
 import { recoveryItem } from './recovery.ts';
-import { clientMutationSnapshot, inspectItem, inspectItems, mutationSnapshot, readItem } from './inspection.ts';
+import { clientMutationSnapshot, inspectItem, inspectItems, mutationSnapshot, projectedMutationSnapshot, readItem } from './inspection.ts';
 import { completeClaim, assertCloseIntentSettled, closeIntentSettled } from './close.ts';
+import { readNativeHistory } from './native-history.ts';
+import type { NativeHistory } from './native-history.ts';
 
 /** Explain the Git requirement consistently in CLI and embedded shared mode. */
 export const SHARED_LAND_REFUSAL = 'pm swarm land needs a git repository: landing merges git branches; in shared-tracker mode work is already on the shared tracker. Use next, sync --files, status and reap.';
@@ -342,14 +344,14 @@ export class SharedTracker {
   }
 
   /** Bind an ownership-dependent mutation to one checked item generation. */
-  private async owned<T>(id: string, token: string | undefined, operation: (item: Record<string, unknown>, lease: Lease, history: ItemHistoryHead) => Promise<T>, preview?: (item: Record<string, unknown>) => Promise<unknown>, allowBlocking = false): Promise<T> {
+  private async owned<T>(id: string, token: string | undefined, operation: (item: Record<string, unknown>, lease: Lease, history: ItemHistoryHead) => Promise<T>, preview?: (item: Record<string, unknown>) => Promise<unknown>): Promise<T> {
     if (preview !== undefined) {
       const local = await inspectItem(this.engine.pmRoot, this.engine.repo, id);
       if (local !== null) { this.assertFence(local.item, token); assertPrivatePathSafe({ ...local.item, body: local.body }, 'document'); await preview(local.item); }
     }
     return withSwarmLease(this.engine.pmRoot, this.engine.author, async lease => {
       const snapshot = await this.fence(id, token); return operation(snapshot.item, lease, snapshot.historyHead);
-    }, { allowBlocking });
+    });
   }
 
   /** Atomically transfer owner, generation and bounded receiver context in one SDK update. */
@@ -374,19 +376,33 @@ export class SharedTracker {
     if (statusIsTerminal(String(item.status), statuses)) throw new SettingsRefusal('swarm_input_invalid', 'Use an active work item for continuation.');
   }
 
+  /** Refuse a non-native live continuation read without routing around a bound service. */
+  private async nativeContinuationItem(id: string) {
+    const local = await inspectItem(this.engine.pmRoot, this.engine.repo, id);
+    if (local === null) throw new SettingsRefusal('swarm_input_invalid', 'Use a local tracker with native history for continuation.');
+    return local;
+  }
+
+  /** Reread the complete native document without asking get for derived claim history. */
+  private nativeContinuationSnapshot(id: string, boundId?: string) {
+    const { pmRoot, client } = this.engine;
+    return projectedMutationSnapshot<Record<string, unknown>>(pmRoot, id, async () => {
+      const local = await this.nativeContinuationItem(id);
+      if (boundId !== undefined) {
+        const bound = await requireActiveExtensionRead(() => client.readItemRevision(boundId));
+        assertMutationReceipt(bound, { id, item_hash: hashDocument({ metadata: local.item, body: local.body }) },
+          'The host item changed or differs from its native document. Refresh the lane before transferring it.');
+      }
+      return { ...local.item, body: local.body };
+    });
+  }
+
   /** Read the current holder's continuation without renewing liveness or writing native history. */
   async readContinuation(id: string, token: string | undefined, tokenBudget?: number) {
     assertBriefIdentitySafe({ id, token, author: this.engine.author });
     if (token === undefined || !/^\d+$/.test(token)) throw new SettingsRefusal('swarm_input_invalid', 'Supply the decimal --token returned by the current swarm claim.');
-    const { pmRoot, repo } = this.engine;
-    /** Resolve the native item without writing usage or taking a writer lease. */
-    const readLocal = async () => {
-      const local = await inspectItem(pmRoot, repo, id);
-      if (local === null) throw new SettingsRefusal('swarm_input_invalid', 'Use a local tracker with native history for continuation.');
-      return local.item;
-    };
-    const current = await readLocal();
-    const { item, historyHead } = await mutationSnapshot(pmRoot, current.id, readLocal);
+    const current = await this.nativeContinuationItem(id);
+    const { item, history } = await this.nativeContinuationSnapshot(current.item.id);
     this.assertFence(item, token);
     if (item.swarm_token !== token) throw new StaleFenceError(String(item.id));
     await this.assertContinuationActive(item);
@@ -399,7 +415,7 @@ export class SharedTracker {
     const budget = tokenBudget ?? 800;
     assertBriefBudget(budget);
     const capacity = await declaredLaneCapacity(this.engine, item[LANE_CAPACITY_FIELD]) ?? null;
-    return buildContinuation(this.engine, item, this.engine.author, token, budget, capacity, historyHead);
+    return buildContinuation(this.engine, item, this.engine.author, token, budget, capacity, history);
   }
 
   /** Transfer the current lane with a bounded continuation packet in the same fenced update. */
@@ -410,7 +426,7 @@ export class SharedTracker {
     if (!to || to === this.engine.author) throw new SettingsRefusal('swarm_input_invalid', 'Supply a different nonempty --to agent.');
     const order = capacityOrder(capacity);
     /** Prepare the exact packet in preflight and again from the live ownership revision. */
-    const prepare = async (item: Record<string, unknown>, history?: ItemHistoryHead) => {
+    const prepare = async (item: Record<string, unknown>, history: NativeHistory) => {
       await this.assertContinuationActive(item);
       const effectiveToken = token ?? (typeof item.swarm_token === 'string' ? item.swarm_token : undefined);
       const retry = ['--continuation', '--to', to, '--token-budget', String(tokenBudget), ...(effectiveToken === undefined ? [] : ['--token', effectiveToken])];
@@ -418,19 +434,38 @@ export class SharedTracker {
       const admission = await admitCapacity(this.engine, order, String(item.id), 'brief', retry, existing);
       return buildContinuation(this.engine, item, to, this.nextToken(item), tokenBudget, admission?.capacity ?? null, history);
     };
+    const { pmRoot, repo, author } = this.engine;
+    const preview = await inspectItem(pmRoot, repo, id);
+    if (preview !== null) {
+      this.assertFence(preview.item, token);
+      assertPrivatePathSafe({ ...preview.item, body: preview.body }, 'document');
+      const { item, history } = await this.nativeContinuationSnapshot(preview.item.id);
+      this.assertFence(item, token);
+      assertPrivatePathSafe(item, 'document');
+      await prepare(item, history);
+    }
     // Packing complete Git evidence can starve the renewal timer. Retain the
     // live process pin while still checking both generations and the item CAS.
-    return this.owned(id, token, async (item, lease, history) => {
+    return withSwarmLease(pmRoot, author, async lease => {
+      const local = await inspectItem(pmRoot, repo, id);
+      if (local !== null) this.assertFence(local.item, token);
+      const hasBoundRevision = typeof this.engine.client.readItemRevision === 'function';
+      const snapshot = local !== null && hasBoundRevision ? await this.nativeContinuationSnapshot(local.item.id, id) : await this.fence(id, token);
+      this.assertFence(snapshot.item, token);
+      const { item } = snapshot;
+      const history = 'history' in snapshot ? snapshot.history : await readNativeHistory(pmRoot, String(item.id));
+      const historyHead = history.head();
+      if ('historyHead' in snapshot) assertMatchingHistoryHead(historyHead, snapshot.historyHead);
       const packet = await prepare(item, history);
       const capacity = advanceCapacity(item, packet.capacity);
       const fields = ['swarm_token=' + packet.token, 'swarm_claimed_at=' + new Date().toISOString(), 'swarm_handoff=' + JSON.stringify(packet), ...capacity.field];
       await lease.write(() => commitItemMutation({ id: packet.id, item, options: {
         author: this.engine.author, force: true, assignee: packet.to, field: fields, unset: capacity.unset,
         comment: ['Swarm continuation transferred to ' + packet.to],
-      } }, admitted => this.engine.client.update(admitted.id, admitted.options), { history, generation: { token: item.swarm_token } }));
+      } }, admitted => this.engine.client.update(admitted.id, admitted.options), { history: historyHead, generation: { token: item.swarm_token } }));
       this.tokens.delete(packet.id);
       return packet;
-    }, item => prepare(item), true);
+    }, { allowBlocking: true });
   }
 
   /** Capture a compact snapshot and append its transfer evidence in the same transaction. */

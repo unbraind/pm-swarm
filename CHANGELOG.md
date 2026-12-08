@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Dependencies
+
+- Bump the dependencies group with 2 updates ([#136](https://github.com/unbraind/pm-swarm/pull/136))
+- Bump the codeql-action group across 1 directory with 2 updates ([#106](https://github.com/unbraind/pm-swarm/pull/106))
+
 ## 2026.12.7 - 2026-12-07
 
 No changes.

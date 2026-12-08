@@ -1,6 +1,6 @@
 import { stat } from 'node:fs/promises';
-import { ensureMaterializedHistoryTarget, getHistoryPath, getItemAt, hashHistoryStream, readHistoryEntries, readSettings, replayHistoryToTarget, replayToCanonicalItemDocument, resolveHistoryTarget, verifyHistoryEntries } from '@unbrained/pm-cli/sdk';
-import type { GetItemAtResult, HistoryEntry } from '@unbrained/pm-cli/sdk';
+import { applyHistoryPatch, ensureMaterializedHistoryTarget, getHistoryPath, getItemAt, hashHistoryStream, readHistoryEntries, readSettings, replayHistoryToTarget, replayToCanonicalItemDocument, resolveHistoryTarget, verifyHistoryEntries } from '@unbrained/pm-cli/sdk';
+import type { GetItemAtResult, HistoryEntry, ReplayDocument } from '@unbrained/pm-cli/sdk';
 import { retainFailureCause } from './failure-cause.ts';
 import type { ItemHistoryHead } from './settings.ts';
 
@@ -46,6 +46,13 @@ export async function readNativeHistory(pmRoot: string, id: string) {
   async function assertUnchanged(): Promise<void> {
     if (await fileRevision(path) !== file) throw new Error('Native history changed during preparation');
   }
+  /** Use the SDK's materialization, schema and identity checks for every selected revision. */
+  async function materialize(replay: ReplayDocument, target: GetItemAtResult['target']) {
+    const { schema } = await replaySettings();
+    const document = replayToCanonicalItemDocument(ensureMaterializedHistoryTarget(replay, target), { schema });
+    if (document.metadata.id !== id) throw new Error('Native history identity does not match');
+    return document;
+  }
   /** Keep replay, hash verification, and materialization identical to the native SDK path. */
   async function at(raw: string): Promise<HistoryRevision> {
     const target = resolveHistoryTarget(raw, entries);
@@ -55,9 +62,7 @@ export async function readNativeHistory(pmRoot: string, id: string) {
       // before materializing it. Canonicalization is deliberately after that verification.
       const replay = replayHistoryToTarget(entries, target.historyIndex);
       fallback = 'projection_unavailable';
-      const { schema } = await replaySettings();
-      const document = replayToCanonicalItemDocument(ensureMaterializedHistoryTarget(replay, target), { schema });
-      if (document.metadata.id !== id) throw new Error('Native history identity does not match');
+      const document = await materialize(replay, target);
       return { document, reconstructed: true, as_of_version: offset === null ? null : offset + target.historyIndex + 1, as_of_timestamp: entries[target.historyIndex].ts, target, history_length: entries.length };
     } catch (cause) {
       try {
@@ -71,11 +76,35 @@ export async function readNativeHistory(pmRoot: string, id: string) {
       }
     }
   }
+  /** Verify ordinary prefixes once and stream ascending SDK version snapshots without rereading. */
+  async function* documentsAt(versions: readonly [number, ...number[]]) {
+    const targets = versions.map(version => resolveHistoryTarget(String(version), entries));
+    const last = targets.at(-1)!;
+    const prefix = last.historyIndex === entries.length - 1 ? entries : entries.slice(0, last.historyIndex + 1);
+    // A valid bridge can still make an earlier target unrestorable. Retain the
+    // SDK's exact per-target checks and diagnostics for those and legacy baselines.
+    if ((prefix[0].op !== 'create' && prefix[0].op !== 'history_compact_baseline')
+      || prefix.some(entry => Object.hasOwn(entry, 'bridge'))
+      || targets.some(target => entries[target.historyIndex].replay_inexact === true)
+      || !verifyHistoryEntries(prefix).ok) {
+      for (const target of targets) yield await materialize(replayHistoryToTarget(entries, target.historyIndex), target);
+      return;
+    }
+    let replay: ReplayDocument = { metadata: {}, body: '' };
+    let index = 0;
+    for (const target of targets) {
+      while (index <= target.historyIndex) {
+        const entry = entries[index++];
+        replay = applyHistoryPatch(replay, entry.patch, index, entry.op);
+      }
+      yield await materialize(replay, target);
+    }
+  }
   /** Preserve exact prefix identity, not just the reconstructed document hash. */
   function head(length = entries.length): ItemHistoryHead {
-    return { length, hash: hashHistoryStream(entries.slice(0, length)) };
+    return { length, hash: hashHistoryStream(length === entries.length ? entries : entries.slice(0, length)) };
   }
-  return { entries, at, head, assertUnchanged };
+  return { entries, at, documentsAt, head, assertUnchanged };
 }
 
 /** Preparation-local history projection and exact prefix receipts for one native item. */

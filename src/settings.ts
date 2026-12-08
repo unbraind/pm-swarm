@@ -101,7 +101,10 @@ export async function readItemHistoryHead(pmRoot: string, id: string, version?: 
 }
 /** Call only inside the native item writer lock, before any cleanup mutation or Git deletion. */
 export async function assertItemHistoryHead(pmRoot: string, id: string, expected: ItemHistoryHead): Promise<void> {
-  const current = await readItemHistoryHead(pmRoot, id);
+  assertMatchingHistoryHead(await readItemHistoryHead(pmRoot, id), expected);
+}
+/** Refuse a different stream length or record identity, including a same-document append. */
+export function assertMatchingHistoryHead(current: ItemHistoryHead, expected: ItemHistoryHead): void {
   if (current.length !== expected.length || current.hash !== expected.hash) throw new SettingsRefusal('swarm_superseded', 'Native item history advanced or changed after the checked snapshot. Preserve the peer claim and Git resources; refresh its history before retrying.', 'history');
 }
 /** Require a full snapshot for every item writer and retain its guard scope through the SDK's item lock. */
