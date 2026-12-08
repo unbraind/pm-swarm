@@ -1,0 +1,38 @@
+id: pm-swarm-github-44bd244dd53c-103
+title: "Continuation preparation reads the full item history 28 times for a 1,000-revision lane; reuse one verified projection"
+description: "GH issue #103: https://github.com/unbraind/pm-swarm/issues/103 · author @unbraind · created 2026-11-25T15:37:09Z · updated 2026-11-25T15:55:14Z"
+type: Issue
+status: open
+priority: 2
+tags[2]: "gh:unbraind/pm-swarm#103","github_author:unbraind"
+created_at: "2026-11-25T15:37:09Z"
+updated_at: "2026-12-08T09:18:31.976Z"
+author: pm-github
+comments[3]{created_at,author,text}:
+  "2026-12-08T09:08:22.713Z",codex-sol,"Reused the exact imported issue record and history from the gated sync branch. The fixture reproduced 27 SDK preparation reads plus one writer read before the fix. The fixed path reads once before and once under the swarm lease, then retains the native writer head comparison. The longest selected prefix is verified once on ordinary history, with exact SDK point-in-time checks retained for unusual history."
+  "2026-12-08T09:10:25.881Z",codex-sol,"Behavioral revert: the unchanged continuation tests on origin/main still matched both packet encodings for the Git and non-Git fixtures and the 1,000-entry packet, but the read bound failed at 27. The matching focused runs measured 1,693 ms versus 353 ms for preparation and 1,807 ms versus 426 ms end to end. Total SDK history reads were 28 versus 3 because one writer-lock check remains outside preparation."
+  "2026-12-08T09:18:19.714Z",codex-sol,"Final linked run passed all 224 tests with no skips. The current native revision probe certifies the bound item without deriving claim state, while service-capable trackers and older hosts keep their established bound fallback. Tests exercise a peer append between preview and lease, refusal at the native writer for a same-document append, and exact SDK replay decisions for damaged, inexact and compacted history. Typecheck, lint, docstrings and duplication passed."
+files[8]{path,scope}:
+  src/continuation.ts,project
+  src/inspection.ts,project
+  src/native-history.ts,project
+  src/settings.ts,project
+  src/shared-tracker.ts,project
+  test/capacity-edges.test.ts,project
+  test/continuation.test.ts,project
+  test/history-snapshot.test.ts,project
+tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+  node --test --test-concurrency=2 test/continuation.test.ts test/capacity-edges.test.ts test/capacity-review.test.ts test/capacity-transitions.test.ts test/history-snapshot.test.ts test/close-history-reuse.test.ts test/history-aba.test.ts test/privacy-sinks.test.ts test/review-round-five.test.ts,project,codex-sol,"2026-12-08T09:10:40.640Z",local_mutation,perf/continuation-history-reads-103
+docs[1]{path,scope,note}:
+  docs/native-history-cas.md,project,Continuation preparation and locked writer read boundaries
+github_close_reason: ""
+github_closed_at: ""
+github_created_at: "2026-11-25T15:37:09Z"
+github_link_only: false
+github_number: 103
+github_release: ""
+github_state: open
+github_state_reason: unspecified
+github_updated_at: "2026-11-25T15:55:14Z"
+github_url: "https://github.com/unbraind/pm-swarm/issues/103"
+body: "## Summary\n\nReview of the capacity-aware lane admission pull request raised a performance note on continuation preparation: `laneHistory` reads and hashes the complete item history, allocates full-history selector arrays, then requests separate revision snapshots, and transfer preparation repeats this before and inside the lease.\n\nIt was deferred from that pull request with measurements instead of being changed there: a 1,000-revision transfer took 1,831 ms and made 28 native history opens or reads. Reusing one verified projection needs its own replay-verification and packet-parity work.\n\n## Acceptance\n\n- Continuation preparation reads the history at most twice (once before and once inside the lease, or a verified projection reused across both) for a 1,000-revision item; the benchmark from that review round is committed as a test with that bound.\n- The continuation packet is byte-identical to the current one for the same history, in JSON and TOON, with and without git (parity test over the existing continuation fixtures).\n- No weakening of the fenced re-read inside the lease."

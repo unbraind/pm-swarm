@@ -68,6 +68,19 @@ export async function mutationSnapshot<Item extends Record<string, unknown>>(pmR
   return { item, historyHead, version: historyHead.length };
 }
 
+/** Pair a native decision with captured history without a second stream read before the writer CAS. */
+export async function projectedMutationSnapshot<Item extends Record<string, unknown>>(pmRoot: string, id: string, read: () => Promise<Item>) {
+  assertSdkInstance();
+  /** Preserve the continuation refusal without disclosing any local storage coordinates. */
+  const refusal = () => new SettingsRefusal('swarm_superseded', 'Native history advanced or could not be verified while preparing the continuation. Refresh its history and retry.', 'history');
+  const history = await readNativeHistory(pmRoot, id).catch(failure => { throw retainFailureCause(refusal(), failure); });
+  const item = await read();
+  assertSdkInstance();
+  if (item.id !== id) throw refusal();
+  await history.assertUnchanged().catch(failure => { throw retainFailureCause(refusal(), failure); });
+  return { item, history };
+}
+
 /** Resolve immutable native identity from the first version without current-read usage bookkeeping. */
 export async function readItemIdentity(client: Pick<PmClient, 'get'>, id: string): Promise<GetResult> {
   return requireActiveExtensionRead(async () => requireItemRead(await client.get(id, { fields: 'id', at: '1', ...COMPLETE_READ_OUTPUT })));
