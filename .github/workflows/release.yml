@@ -21,7 +21,7 @@ jobs:
       id-token: write
       issues: write
     # The shared request uses protected, exact-head squash auto-merge. Hourly reconciliation reports required checks.
-    uses: unbraind/pm-ops/.github/workflows/daily-release.yml@e5c9fd92c1877e70a66f8c61eee467f825cce475 # v2026.11.27
+    uses: unbraind/pm-ops/.github/workflows/daily-release.yml@4243e953c03094b9ee2a50005901e3408caf0891 # v2026.12.06
     with:
       reconcile-only: ${{ (github.event_name == 'schedule' && github.event.schedule ==
         '41 * * * *') || inputs.retire-unpublished == true }}
