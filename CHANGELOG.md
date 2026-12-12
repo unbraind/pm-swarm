@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Security
+
+- Clear the moderate glob advisories in the development dependency graph ([pm-swarm-28xq](https://github.com/unbraind/pm-swarm/blob/main/.agents/pm/tasks/pm-swarm-28xq.toon))
+
 ## 2026.12.11 - 2026-12-11
 
 ### Dependencies
