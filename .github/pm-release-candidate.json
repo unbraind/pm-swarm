@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "repository": "unbraind/pm-swarm",
-  "baseSha": "cd1df8c2e1b14194841b94d0539536dc65bbf344",
-  "version": "2026.12.12",
-  "runId": 49010686841,
+  "baseSha": "6d1bed5f59e9bd7d1a396db65ae66083e31bba81",
+  "version": "2026.12.14",
+  "runId": 49365537191,
   "runAttempt": 1,
   "configDigest": "19f861084767fcd1b42ece3bc60c873d40cadd652aba909211d2aaf4f1e1ede6"
 }
