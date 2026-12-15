@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Dependencies
+
+- Bump the pm-toolchain group across 1 directory with 3 updates
+- Bump eslint ([#150](https://github.com/unbraind/pm-swarm/pull/150))
+
 ## 2026.12.14 - 2026-12-14
 
 ### Dependencies
