@@ -6,9 +6,9 @@ status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-swarm#51",release
 created_at: "2026-11-02T09:18:32.813Z"
-updated_at: "2026-12-18T11:54:22.276Z"
+updated_at: "2026-12-18T12:28:47.635Z"
 deadline: "2026-12-18T00:00:00.000Z"
-closed_at: "2026-12-18T11:54:22.207Z"
+closed_at: "2026-11-29T16:15:05Z"
 completed_at: "2026-12-18T11:54:22.207Z"
 author: pi-glm
 estimated_minutes: 15
@@ -38,6 +38,14 @@ tests[3]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,
 docs[1]{path,scope}:
   docs/release-caller-rollout.md,project
 close_reason: "Delivered by #110 \"Guard the release caller against forbidden merge retries\" (merged as 3748b63). GitHub issue #51 closed as completed by #110 on 2026-11-29; the item stayed open and unlinked, so the gated sync refused #51 as a possible duplicate (run 50268998581)."
+github_close_reason: "Closed on GitHub as completed on 2026-11-29T16:15:05Z; closing PR https://github.com/unbraind/pm-swarm/pull/110 (\"Guard the release caller against forbidden merge retries\")"
+github_closed_at: "2026-11-29T16:15:05Z"
+github_created_at: "2026-11-01T15:43:21Z"
+github_link_only: false
 github_number: 51
+github_release: v2026.11.30
+github_state: closed
+github_state_reason: completed
+github_updated_at: "2026-11-29T16:15:05Z"
 github_url: "https://github.com/unbraind/pm-swarm/issues/51"
 body: ""
