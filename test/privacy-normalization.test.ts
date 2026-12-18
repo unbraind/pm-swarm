@@ -1,10 +1,10 @@
 import { testTime } from './support/time.ts';
 import { testDepth } from './support/depth.ts';
+import { publicTmpdir } from './support/public-tmp.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -26,7 +26,7 @@ test('seeded dot-segment paths use both platform grammars and distinguish public
 });
 
 test('configured roots with dot and trailing separators normalize identically before real handoff', t => {
-  const root = mkdtempSync(join(tmpdir(), 'swarm-normalized-home-')); t.after(() => rmSync(root, { recursive: true, force: true }));
+  const root = mkdtempSync(join(publicTmpdir(), 'swarm-normalized-home-')); t.after(() => rmSync(root, { recursive: true, force: true }));
   const home = join(root, 'profiles/demo'); mkdirSync(home, { recursive: true });
   const module = new URL('../src/privacy.ts', import.meta.url).href;
   const helpers = new URL('./shared-helpers.ts', import.meta.url).href;
