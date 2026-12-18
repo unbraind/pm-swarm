@@ -1,13 +1,21 @@
 id: pm-swarm-92lr
-title: Release workflow retries forbidden rebase merges for 30 minutes and misdiagnoses the blocker
+title: Guard the release caller against forbidden merge retries
 description: "At 071133a4c7370ab1f412b25c92ea365844b70ba4 the protected release PR retried forbidden rebase merges for 30 minutes and blamed checks or review. PR #77 replaced the local loop with shared Daily Release. This item verifies the current caller selects a compatible protected squash workflow and preserves the check, head, tree and provenance gates. Shared reconciliation after squash itself is refused is tracked by pm-swarm-zlwj."
 type: Issue
-status: open
+status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-swarm#51",release
 created_at: "2026-11-02T09:18:32.813Z"
-updated_at: "2026-11-29T15:28:27.127Z"
+updated_at: "2026-12-18T11:54:22.276Z"
+deadline: "2026-12-18T00:00:00.000Z"
+closed_at: "2026-12-18T11:54:22.207Z"
+completed_at: "2026-12-18T11:54:22.207Z"
 author: pi-glm
+estimated_minutes: 15
+acceptance_criteria: The release caller delegates to a pm-ops Daily Release that uses protected squash auto-merge bound to the verified head and exits after one refused request; Downgrades to pm-ops releases without current required-check diagnostics are rejected by the caller contract test
+resolution: "Delivered by #110 (merged 2026-11-29): the caller pins a pm-ops release that requests protected squash auto-merge once; acceptance suite exercises request, diagnosis and publication with synthetic GitHub responses"
+expected_result: A refused release merge exits after one attempt and reports pending or failed checks accurately
+actual_result: Since #110 the caller uses the shared protected squash path; the 30-minute rebase retry loop is gone
 comments[9]{created_at,author,text}:
   "2026-11-29T13:28:31.792Z",codex-agent,"Historical job 124879572560 logged 83 CLEAN rebase policy refusals. The merge step ran for 30m17s. Main removed that loop in PR #77 and now delegates to pm-ops v2026.11.22, which requests a single protected squash merge bound to the candidate SHA. The repository allows squash. Replaying the old loop and testing the current delegate with synthetic data will distinguish package regressions from shared reconciliation diagnostics."
   "2026-11-29T13:37:50.318Z",codex-agent,"An accelerated local replay of the historical loop at 071133a4c7370ab1f412b25c92ea365844b70ba4 retried three CLEAN HTTP 405 refusals with zero pending or failed checks and ended with its generic check/review timeout. The caller now uses protected squash continuation. On both the pinned adapter and pm-ops main a later probe can still label a CLEAN PR as settling if squash itself is disabled. Upstream follow-up https://github.com/unbraind/pm-ops/issues/337 is tracked by pm-swarm-zlwj."
@@ -29,4 +37,7 @@ tests[3]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,
   node --test --test-concurrency=2 test/review-peer-budgets.test.ts,project,120,codex-agent,"2026-11-29T14:19:54.887Z",local_mutation,fix/release-merge-retry-classification
 docs[1]{path,scope}:
   docs/release-caller-rollout.md,project
+close_reason: "Delivered by #110 \"Guard the release caller against forbidden merge retries\" (merged as 3748b63). GitHub issue #51 closed as completed by #110 on 2026-11-29; the item stayed open and unlinked, so the gated sync refused #51 as a possible duplicate (run 50268998581)."
+github_number: 51
+github_url: "https://github.com/unbraind/pm-swarm/issues/51"
 body: ""
