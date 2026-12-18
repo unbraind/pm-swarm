@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Guard the release caller against forbidden merge retries ([pm-swarm-92lr](https://github.com/unbraind/pm-swarm/blob/main/.agents/pm/issues/pm-swarm-92lr.toon))
+
+### Dependencies
+
+- Bump unbraind/pm-ops/.github/workflows/daily-release.yml ([#154](https://github.com/unbraind/pm-swarm/pull/154))
+- Bump the pm-github-workflows group with 2 updates ([#153](https://github.com/unbraind/pm-swarm/pull/153))
+- Bump the codeql-action group with 2 updates ([#152](https://github.com/unbraind/pm-swarm/pull/152))
+
 ## 2026.12.16 - 2026-12-16
 
 ### Dependencies
