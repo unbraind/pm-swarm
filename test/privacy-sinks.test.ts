@@ -12,6 +12,7 @@ import { canonicalize, containsPrivatePath } from '../src/privacy.ts';
 import { fixture } from './helpers.ts';
 import { fixtureGit as git } from './git-helpers.ts';
 import { sharedFixture } from './shared-helpers.ts';
+import { publicTmpdir } from './support/public-tmp.ts';
 import { hostSdk, swarmHost, assertPrivacyRendering } from './settings-helpers.ts';
 import { unchanged } from './privacy-snapshot.ts';
 import { rejectedCorpus } from './privacy-corpus.ts';
@@ -140,7 +141,7 @@ test('each enumerated sink refuses private values from CLI git settings files an
 });
 
 test('Git-derived sync links are refused by the sink before item and history publication', async t => {
-  const f = await fixture(t); const id = await f.item(['src/public.ts']);
+  const f = await fixture(t, publicTmpdir()); const id = await f.item(['src/public.ts']);
   const lane = await f.swarm.start(id, { root: join(f.root, 'lanes') });
   const value = ['notes', encodeURIComponent(['', 'home', 'private', 'work.ts'].join('/'))].join('/');
   f.write(value, 'Synthetic work', lane.worktree); f.save([value], lane.worktree);
