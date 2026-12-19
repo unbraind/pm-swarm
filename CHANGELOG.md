@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026.12.19 - 2026-12-19
+
+### Dependencies
+
+- Bump @babel/eslint-parser ([#159](https://github.com/unbraind/pm-swarm/pull/159))
+
 ## 2026.12.18 - 2026-12-18
 
 ### Fixed
