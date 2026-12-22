@@ -1,0 +1,25 @@
+id: pm-swarm-github-44bd244dd53c-156
+title: Release checks fail when the release gate puts TMPDIR under the runner's home
+description: "GH issue #156: https://github.com/unbraind/pm-swarm/issues/156 · author @unbraind · state reason completed · created 2026-12-18T12:41:25Z · updated 2026-12-20T04:07:44Z"
+type: Issue
+status: closed
+priority: 2
+tags[2]: "gh:unbraind/pm-swarm#156","github_author:unbraind"
+created_at: "2026-12-18T12:41:25Z"
+updated_at: "2026-12-22T17:45:00.375Z"
+closed_at: "2026-12-18T13:59:54Z"
+completed_at: "2026-12-18T13:59:54Z"
+author: pm-github
+release: v2026.12.18
+close_reason: "Closed on GitHub as completed on 2026-12-18T13:59:54Z; closing commit https://github.com/unbraind/pm-swarm/commit/889fde5e5d3a6b03aae1fe77edad42c98c19e910"
+github_close_reason: "Closed on GitHub as completed on 2026-12-18T13:59:54Z; closing commit https://github.com/unbraind/pm-swarm/commit/889fde5e5d3a6b03aae1fe77edad42c98c19e910"
+github_closed_at: "2026-12-18T13:59:54Z"
+github_created_at: "2026-12-18T12:41:25Z"
+github_link_only: false
+github_number: 156
+github_release: v2026.12.18
+github_state: closed
+github_state_reason: completed
+github_updated_at: "2026-12-20T04:07:44Z"
+github_url: "https://github.com/unbraind/pm-swarm/issues/156"
+body: "## What fails\n\nThe Daily Release prepare job fails `npm run release:check` on `main` (55c0d08). Two tests fail, deterministically on both attempts of [run 50270132871](https://github.com/unbraind/pm-swarm/actions/runs/50270132871):\n\n- `test/privacy-normalization.test.ts:28`: *configured roots with dot and trailing separators normalize identically before real handoff*. `containsPrivatePath(home + '2/project')` returns `true`.\n- `test/privacy-sinks.test.ts:142`: *Git-derived sync links are refused by the sink before item and history publication*. `Swarm.start` refuses `overrides.root` with `swarm_private_path`.\n\nThe same tests pass in CI (`test (22)`, `test (26)`) on the same image.\n\n## Cause\n\n#154 moved the release caller to pm-ops v2026.12.14. Its release gate runs `npm run release:check` with `TMPDIR`, `TMP` and `TEMP` set to a per-run scratch directory under `RUNNER_TEMP` (`$RUNNER_TEMP/pm-release-npm-…`, which on hosted runners sits under the runner user's home; see pm-ops `docs/reusable-release.md`).\n\npm-swarm's privacy rule treats every path under a user home root as private (`HOME_ROOTS` in `src/privacy.ts`). The two tests build their fixture roots with `os.tmpdir()`, so in the release job every fixture path looks like a user-home path:\n- the \"public sibling\" handoff is refused;\n- the lane root passed to `Swarm.start` is refused.\n\nReproduction: run either test with `TMPDIR` set to any directory under a user home root. Both fail exactly as in the release job. With `TMPDIR` under the system temp directory, both pass.\n\n## Fix\n\nThe product rule is right: tracker data must not hold home paths. The tests should not assume the platform temp directory is public.\n- Create these fixtures under a temporary root that the privacy rule classifies as public: `os.tmpdir()` when `containsPrivatePath` accepts it, else the system temp directory or its persistent variant, else fail loudly.\n- Use that helper in `sharedFixture` and in the normalization test.\n- Add a test that runs both scenarios with a home-shaped `TMPDIR`, so the release-gate environment is covered in CI."
