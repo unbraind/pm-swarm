@@ -4,6 +4,7 @@
 
 ### Added
 
+- Issue a swarm fence on fresh Git lane acquisition ([pm-swarm-git-fenced-acquisition](https://github.com/unbraind/pm-swarm/blob/main/.agents/pm/features/pm-swarm-git-fenced-acquisition.toon))
 - Return a resume digest with stale swarm recovery ([pm-swarm-reclaim-digest](https://github.com/unbraind/pm-swarm/blob/main/.agents/pm/features/pm-swarm-reclaim-digest.toon))
 
 ### Fixed
