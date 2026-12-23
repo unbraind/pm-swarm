@@ -1,10 +1,14 @@
 # Changelog
 
-## Unreleased
+## 2026.12.23 - 2026-12-23
+
+### Closed
+
+- Closed: Resume native close compensation after a process crash ([pm-swarm-github-44bd244dd53c-32](https://github.com/unbraind/pm-swarm/blob/main/.agents/pm/issues/pm-swarm-github-44bd244dd53c-32.toon))
 
 ### Dependencies
 
-- Bump the dependencies group across 1 directory with 2 updates
+- Bump the dependencies group across 1 directory with 2 updates ([#162](https://github.com/unbraind/pm-swarm/pull/162))
 
 ## 2026.12.22 - 2026-12-22
 
