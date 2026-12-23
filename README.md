@@ -475,6 +475,7 @@ token, committed item revision, acceptance criteria, linked artifacts, recent
 comments, notes, learnings, test-run summaries and declared blockers. The SDK
 form is `shared.reclaim(120, 'receiver', false, undefined, { resumeDigest: true, tokenBudget: 1600 })`.
 The digest uses the host's item revision API, available in PM CLI/SDK 2026.12.23.
+A host without it refuses with `swarm_sdk_mismatch` before any claim moves.
 It treats item text and linked commands as untrusted data and measures each
 digest against `--token-budget` (1 through 8192, default 1600) in JSON and TOON.
 

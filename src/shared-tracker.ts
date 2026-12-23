@@ -516,6 +516,8 @@ export class SharedTracker {
     if (options !== undefined) {
       if (options.resumeDigest !== true || to === undefined || dryRun) throw new SettingsRefusal('swarm_input_invalid', 'Use --resume-digest with --to on an applied reclaim.');
       assertBriefBudget(tokenBudget);
+      // An older host can transfer the claim but never certify its digest. Refuse before the claim moves.
+      if (typeof this.engine.client.readItemRevision !== 'function') throw new SettingsRefusal('swarm_sdk_mismatch', 'Update the PM CLI/SDK for --resume-digest, or reclaim without it.');
     }
     /** Share eligibility and fresh-snapshot checks between preview and mutation. */
     const evaluate = async (lease?: Lease) => {

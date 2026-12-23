@@ -179,6 +179,18 @@ test('embedded SDK callers use the same digest option and recover from a tracker
   assert.doesNotMatch(digest.read_omissions!, /--path/);
 });
 
+test('a host without the item revision API refuses the digest before any claim moves', async t => {
+  const f = await sharedFixture(t);
+  const id = await f.item();
+  await ageClaim(f, id);
+  Object.defineProperty(f.client, 'readItemRevision', { value: undefined, configurable: true });
+  await assert.rejects(f.shared.reclaim(60, 'receiver', false, undefined, { resumeDigest: true }), { code: 'swarm_sdk_mismatch' });
+  const { item } = await f.client.get(id);
+  assert.deepEqual([item.assignee, item.swarm_token], ['lost-worker', '1']);
+  const { recovered } = await f.shared.reclaim(60, 'receiver');
+  assert.deepEqual(recovered.map(row => [row.id, row.agent, row.token]), [[id, 'receiver', '2']]);
+});
+
 test('peer generations racing SDK reads and a failed SDK read preserve successful recoveries', async t => {
   const f = await sharedFixture(t);
   const preload = join(f.repo, 'digest-read.mjs');
