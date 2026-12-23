@@ -201,7 +201,7 @@ test('peer generations racing SDK reads and a failed SDK read preserve successfu
     const revision = PmClient.prototype.readItemRevision;
     let late;
     function advance(id) {
-      const peer = spawnSync(process.execPath, [process.env.DIGEST_TEST_PM, 'update', id, '--author', 'peer', '--force', '--assignee', 'peer', '--field', 'swarm_token=3'], { encoding: 'utf8' });
+      const peer = spawnSync(process.execPath, [process.env.DIGEST_TEST_PM, 'update', id, '--author', 'peer', '--force', '--assignee', 'peer', '--field', 'swarm_token=3'], { encoding: 'utf8', timeout: 120000 });
       if (peer.status !== 0) throw new Error(peer.stderr + peer.stdout);
     }
     PmClient.prototype.get = async function (id, options) {
