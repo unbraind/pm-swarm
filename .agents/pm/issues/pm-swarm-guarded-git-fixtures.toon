@@ -1,0 +1,13 @@
+id: pm-swarm-guarded-git-fixtures
+title: Resolve the real Git binary in slow-checkout fixtures
+description: "The slow-checkout fixture resolves git from PATH and then prepends a wrapper. With a PATH-resolving Git guard that has no pinned executable, the fixture and guard can repeatedly invoke one another. The guard supports pinning its executable through GIT_GUARD_REAL. Make the fixture select a nonrecursive underlying executable while preserving the guard for normal commands."
+type: Issue
+status: open
+priority: 2
+tags: []
+created_at: "2026-12-23T23:23:31.509Z"
+updated_at: "2026-12-23T23:23:32.461Z"
+author: codex-sol
+files[1]{path,scope}:
+  test/review-r12.test.ts,project
+body: ""
