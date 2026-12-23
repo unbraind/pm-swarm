@@ -9,7 +9,7 @@ export function recoverySnapshotMatches(snapshot: Record<string, unknown>, curre
 }
 
 /** Admit freshly read recovery state before either tracker release or local lane deletion. */
-export async function recoveryItem(client: Pick<PmClient, 'get' | 'readItemRevision'>, snapshot: Record<string, unknown>, refused: { id: string; reason: string }[], pmRoot: string, cwd = process.cwd()): Promise<{ item: Record<string, unknown>; historyHead: ItemHistoryHead } | undefined> {
+export async function recoveryItem(client: Pick<PmClient, 'get' | 'readItemRevision'>, snapshot: Record<string, unknown>, refused: { id: string; reason: string }[], pmRoot: string, cwd = process.cwd()): Promise<{ item: Record<string, unknown>; historyHead: ItemHistoryHead; version: number } | undefined> {
   let native: Awaited<ReturnType<typeof historySnapshot>>; let canonicalId: string; let nativeIdentity: boolean;
   try {
     const captured = await nativeHistoryForClient(pmRoot, cwd, client, String(snapshot.id));
@@ -25,7 +25,7 @@ export async function recoveryItem(client: Pick<PmClient, 'get' | 'readItemRevis
       if (documentFingerprint({ ...native.document.metadata, body: native.document.body }) !== documentFingerprint(admitted)) {
         refused.push({ id: String(item.id), reason: 'Native history does not describe the current document; preserve this foreign claim and lane for explicit history review' }); return undefined;
       }
-      return { item: admitted, historyHead: native.historyHead };
+      return { item: admitted, historyHead: native.historyHead, version: native.version };
     });
   } catch { refused.push({ id: String(snapshot.id), reason: 'Unsafe foreign context; preserve this claim and lane for explicit privacy review' }); return undefined; }
 }

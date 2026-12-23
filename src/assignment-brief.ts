@@ -62,7 +62,7 @@ export function assertBriefIdentitySafe(value: unknown): void {
 }
 
 /** Withhold a field if either scan detects private content or cannot finish. */
-function hasPrivacyFinding(value: unknown): boolean {
+export function hasPrivacyFinding(value: unknown): boolean {
   try {
     assertPrivatePathSafe(value);
     return scanMutationSecrets(value).length > 0;
@@ -72,9 +72,9 @@ function hasPrivacyFinding(value: unknown): boolean {
 }
 
 /** Count the whole receipt, including the renderer's trailing newline, in both formats. */
-function fits(brief: { token_budget: number }): boolean {
-  const bytes = Math.max(Buffer.byteLength(JSON.stringify(brief)), Buffer.byteLength(encodeToon(brief)));
-  return estimatePmOutputTokens(bytes + 1) <= brief.token_budget;
+export function estimateBriefTokens(value: object): number {
+  const bytes = Math.max(Buffer.byteLength(JSON.stringify(value)), Buffer.byteLength(encodeToon(value)));
+  return estimatePmOutputTokens(bytes + 1);
 }
 
 /** A portable packet with work fields that can be packed independently. */
@@ -110,11 +110,11 @@ export function packBrief<Work extends object, Packet extends BriefPacket<Work>>
       else omissions[field] = count - length;
       const context = { ...brief.context, [field]: Array.isArray(value) ? value.slice(0, length) : value };
       const candidate = { ...brief, context, omission_receipt: omissions };
-      if (!fits(candidate)) break;
+      if (estimateBriefTokens(candidate) > brief.token_budget) break;
       brief = candidate;
     }
   }
-  if (!fits(brief)) throw new SettingsRefusal('swarm_input_invalid', 'Increase --token-budget to fit the assignment identity and omission receipt.');
+  if (estimateBriefTokens(brief) > brief.token_budget) throw new SettingsRefusal('swarm_input_invalid', 'Increase --token-budget to fit the assignment identity and omission receipt.');
   return brief;
 }
 

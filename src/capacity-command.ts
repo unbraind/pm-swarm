@@ -15,6 +15,11 @@ function shellArg(value: string): string {
 
 /** Render the same scoped command in structured refusals and their plain text. */
 export function capacityCommand(...args: string[]): string {
+  return trackerCommand('pm swarm', ...args);
+}
+
+/** Quote tracker-relative follow-up commands using the same invocation scope. */
+export function trackerCommand(command: 'pm swarm' | 'pm get', ...args: string[]): string {
   const selector = tracker.getStore();
-  return ['pm swarm', ...args.map(shellArg), ...(selector === undefined ? [] : ['--path', shellArg(selector)])].join(' ');
+  return [command, ...args.map(shellArg), ...(selector === undefined ? [] : ['--path', shellArg(selector)])].join(' ');
 }

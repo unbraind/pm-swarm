@@ -22,7 +22,7 @@ export function validateCommandInputs(command: string, ctx: CommandHandlerContex
       if (value.some(entry => typeof entry !== 'string' || !entry.trim())) invalid('Supply one nonempty value per --band.');
       continue;
     }
-    if (['dryRun', 'apply', 'execute', 'full', 'strict', 'watch', 'clear', 'continuation'].includes(name)) {
+    if (['dryRun', 'apply', 'execute', 'full', 'strict', 'watch', 'clear', 'continuation', 'resumeDigest'].includes(name)) {
       if (typeof value !== 'boolean') invalid('Supply boolean switches without a value.');
     } else if (typeof value !== 'string' || !value.trim()) invalid('Supply one nonempty value for each flag.');
   }
@@ -70,7 +70,11 @@ export function validateActionInputs(command: string, options: Record<string, un
     if (action === 'publish' && (typeof options.note !== 'string' || !options.note.trim() || options.note.length > 4096)) throw new ResourceRefusal('resource_invalid', 'Supply a nonempty --note of at most 4096 characters.');
     if (['renew', 'release', 'publish'].includes(String(action))) validateResourceToken(options.token);
   }
-  if (command === 'reclaim' && (!Number.isFinite(Number(options.staleAfter)) || Number(options.staleAfter) <= 0)) invalid('reclaim requires --stale-after as positive seconds.');
+  if (command === 'reclaim') {
+    if (!Number.isFinite(Number(options.staleAfter)) || Number(options.staleAfter) <= 0) invalid('reclaim requires --stale-after as positive seconds.');
+    if (options.tokenBudget !== undefined && options.resumeDigest !== true) invalid('Use --resume-digest with --token-budget on reclaim.');
+    if (options.resumeDigest === true && (typeof options.to !== 'string' || options.dryRun === true)) invalid('Use --resume-digest with --to on an applied reclaim.');
+  }
   if (command === 'progress') {
     if ((options.offset !== undefined && (!Number.isInteger(Number(options.offset)) || Number(options.offset) < 0)) || (options.limit !== undefined && (!Number.isInteger(Number(options.limit)) || Number(options.limit) < 1 || Number(options.limit) > 100))) throw new ProgressRefusal('progress_invalid', 'Use a nonnegative integer --offset and --limit from 1 through 100.');
     if (options.stage !== undefined) validateProgressWitness({ stage: String(options.stage) as ProgressStage, step: String(options.step ?? ''), revision: String(options.revision ?? ''), evidence: String(options.evidence ?? '') });

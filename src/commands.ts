@@ -142,7 +142,17 @@ async function dispatch(command: string, ctx: CommandHandlerContext): Promise<Re
     }
     case 'heartbeat': return await (swarm as SharedTracker).heartbeat(id, textOption(ctx.options.token));
     case 'handoff': return await (swarm as SharedTracker).handoff(id, textOption(ctx.options.to)!, textOption(ctx.options.note)!, textOption(ctx.options.token));
-    case 'reclaim': return await (swarm as SharedTracker).reclaim(Number(textOption(ctx.options.staleAfter)), textOption(ctx.options.to), ctx.options.dryRun === true, textOption(ctx.options.parent));
+    case 'reclaim': {
+      const shared = swarm as SharedTracker;
+      const staleAfter = Number(textOption(ctx.options.staleAfter));
+      const to = textOption(ctx.options.to);
+      const parent = textOption(ctx.options.parent);
+      if (ctx.options.resumeDigest === true) {
+        const tokenBudget = ctx.options.tokenBudget === undefined ? undefined : Number(textOption(ctx.options.tokenBudget));
+        return await shared.reclaim(staleAfter, to!, false, parent, { resumeDigest: true, tokenBudget });
+      }
+      return await shared.reclaim(staleAfter, to, ctx.options.dryRun === true, parent);
+    }
     case 'close': return await (swarm as SharedTracker).close(id, textOption(ctx.options.note)!, textOption(ctx.options.token));
     case 'land': {
       if (repo === undefined) throw new Error(SHARED_LAND_REFUSAL);
@@ -196,7 +206,7 @@ export const swarmCommandDefinitions = {
   status: { mutations: [], description: 'Report active lanes and overlaps; predict conflicts in Git', flags: ['full', 'watch', 'interval'], id: false },
   sync: { mutations: [{ apply: true }], description: 'Preview changed-file links; --apply records them', flags: ['agent', 'dry-run', 'apply', 'files', 'token'], id: true },
   heartbeat: { mutations: [{}], description: 'Renew agent liveness, optionally fencing an item', flags: ['agent', 'token'], id: false },
-  reclaim: { mutations: [{}], description: 'Recover claims from agents that stopped heartbeating', flags: ['agent', 'stale-after', 'to', 'parent', 'dry-run'], id: false },
+  reclaim: { mutations: [{}], description: 'Recover claims from agents that stopped heartbeating', flags: ['agent', 'stale-after', 'to', 'parent', 'dry-run', 'resume-digest', 'token-budget'], id: false },
   handoff: { mutations: [{}], description: 'Transfer fenced ownership with receiver context atomically', flags: ['agent', 'to', 'note', 'token'], id: true },
   close: { mutations: [{}], description: 'Finish and release a fenced claim atomically', flags: ['agent', 'note', 'token'], id: true },
   land: { mutations: [{ execute: true }], description: 'Find a clean landing order; --execute tests and merges locally', flags: ['execute', 'full'], id: false },
@@ -228,6 +238,7 @@ const capacityHelp: Readonly<Record<string, string>> = {
   to: 'Receiver of the continuation fence',
   reason: 'Stop reason: capacity_exhausted',
   'token-budget': 'Maximum estimated tokens in JSON and TOON',
+  'resume-digest': 'Return budgeted resume context for each committed transfer to --to',
 };
 const capacityExamples: Readonly<Record<string, string[]>> = {
   capacity: [
@@ -240,12 +251,14 @@ const capacityExamples: Readonly<Record<string, string[]>> = {
   start: ['pm swarm start task-id --agent worker --capacity codex --strict --json'],
   interrupt: ['pm swarm interrupt task-id --agent worker --token 1 --reason capacity_exhausted --capacity codex'],
   brief: ['pm swarm brief task-id --agent worker --token 1 --continuation --to worker-2 --token-budget 800', 'pm swarm brief task-id --agent worker-2 --token 2 --continuation'],
+  reclaim: ['pm swarm reclaim --stale-after 120 --to worker --resume-digest --token-budget 1600'],
 };
 
 /** Describe the accepted capacity value and any flags that enable it. */
 function flagDescription(command: string, flag: string): string {
   if (flag === 'capacity' && command === 'interrupt') return 'Single capacity name bound to the lane';
   if (flag === 'capacity' && command === 'brief') return capacityHelp.capacity + ' with --continuation --to';
+  if (flag === 'to' && command === 'reclaim') return 'Destination for recovered claims';
   return Object.hasOwn(capacityExamples, command) && (flag !== 'limit' || command === 'capacity') && Object.hasOwn(capacityHelp, flag) ? capacityHelp[flag] : flag;
 }
 
@@ -268,7 +281,7 @@ export function register(api: ExtensionApi): void {
   api.registerItemFields([CAPACITY_FIELD, LANE_CAPACITY_FIELD, INTERRUPTION_FIELD, RESOURCE_REQUEST_FIELD, 'swarm_branch', 'swarm_base', 'swarm_base_ref', 'swarm_token', 'swarm_claimed_at', 'swarm_handoff', 'swarm_close_transaction', 'swarm_close_intent', 'swarm_resource_expires_at', 'swarm_preferred_agent', 'swarm_handoff_cost'].map(name => ({ name, type: 'string', optional: true })));
 
   for (const [name, definition] of Object.entries(swarmCommandDefinitions)) {
-    const flags: FlagDefinition[] = definition.flags.map(flag => ({ long: `--${flag}`, description: flagDescription(name, flag), ...(flag === 'band' ? { repeatable: true } : {}), ...(['dry-run', 'apply', 'execute', 'full', 'strict', 'watch', 'clear', 'continuation'].includes(flag) ? { value_type: 'boolean' as const } : { value_name: 'value', value_type: 'string' as const }) }));
+    const flags: FlagDefinition[] = definition.flags.map(flag => ({ long: `--${flag}`, description: flagDescription(name, flag), ...(flag === 'band' ? { repeatable: true } : {}), ...(['dry-run', 'apply', 'execute', 'full', 'strict', 'watch', 'clear', 'continuation', 'resume-digest'].includes(flag) ? { value_type: 'boolean' as const } : { value_name: 'value', value_type: 'string' as const }) }));
     api.registerCommand(defineCommand({ name: `swarm ${name}`, description: definition.description, intent: 'Project management = context management: coordinate parallel agents on a shared tracker, with optional Git lanes', arguments: definition.id || name === 'heartbeat' || name === 'deadlocks' ? [{ name: name === 'capacity' ? 'name' : 'id', required: definition.id }] : [], flags, examples: capacityExamples[name] ?? [`pm swarm ${name}${definition.id ? ' task-id' : ''} --json`], run: ctx => runCommand(name, ctx) }));
   }
 }

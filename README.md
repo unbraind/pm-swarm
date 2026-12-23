@@ -470,6 +470,40 @@ Operation owners and queued requests include a hashed host boot and PID namespac
 
 `pm swarm reclaim --stale-after 120 --parent project-id --dry-run` previews stale swarm assignments among direct children without writing item history, ownership or heartbeat records. Remove `--dry-run` to apply; omit `--parent` to scan the tracker. The invoking principal's own assignments are preserved in both preview and apply. Only assignments marked by `swarm_token`, `swarm_claimed_at` or `swarm_branch` are eligible, so ordinary human and SDK assignments are preserved. Only the configured open and in-progress statuses can return to the configured open status; blocked, review, draft and other workflow states are preserved and reported in `refused`. Add `--to recovery-worker` to assign them directly. Each item transition bumps the token and appends a comment with the previous owner, last heartbeat, previous token and destination in the same SDK update. Reclaim uses the newest valid claim or heartbeat timestamp. Before transfer it checks a fresh item against the corpus snapshot and re-reads the owner's heartbeat; observed item changes or fresh heartbeats preserve the item. Core SDK writes and agent-wide heartbeats after that final check can still race with recovery; they do not participate in the swarm pin. Terminal reap also revalidates its item snapshot before release or Git cleanup. Items with neither valid timestamp are preserved and reported in `refused` with guidance to repair their liveness evidence. A `swarm_token` that is not a decimal generation is also preserved and reported in `refused`, and reclaim continues with the other items; `start`, `next`, `handoff` and `close` name that item and refuse before writing. Reclaim does not return a Git lane (`swarm_branch` set) to the pool, because Git `next` skips it and Git `start` reports that the lane already exists. Pass `--to` to keep that lane assigned; explicit reassignment preserves `swarm_branch`. Terminal work is left alone. Choose a threshold longer than your external heartbeat interval.
 
+For an applied reclaim with `--to`, add `--resume-digest` to receive the new
+token, committed item revision, acceptance criteria, linked artifacts, recent
+comments, notes, learnings, test-run summaries and declared blockers. The SDK
+form is `shared.reclaim(120, 'receiver', false, undefined, { resumeDigest: true, tokenBudget: 1600 })`.
+The digest uses the host's item revision API, available in PM CLI/SDK 2026.12.23.
+It treats item text and linked commands as untrusted data and measures each
+digest against `--token-budget` (1 through 8192, default 1600) in JSON and TOON.
+
+```sh
+pm swarm reclaim --stale-after 120 --to receiver --resume-digest --token-budget 1600 --json |
+  jq '.recovered[0].resume_digest | {id, agent, token, acceptance_criteria: .context.acceptance_criteria, tests: .context.tests, omitted: .omission_receipt.omitted_field_groups}'
+```
+
+```json
+{
+  "id": "shared-test-parser-1",
+  "agent": "receiver",
+  "token": "2",
+  "acceptance_criteria": "Preserve quoted fields.",
+  "tests": [
+    { "command": "node --test parser.test.js" }
+  ],
+  "omitted": [
+    { "name": "body", "restore_with": "--fields body" }
+  ]
+}
+```
+
+The receipt names whole withheld fields. `read_omissions` gives the native
+`pm get` command for budget omissions at that version. A withheld `blockers`
+facet has a live follow-up read because related item statuses can advance.
+Privacy omissions have no follow-up command. `resume_digest_error` reports
+`budget_too_small`, `superseded` or `unavailable` on the successful recovery row.
+
 `pm swarm handoff task-id --agent worker --token 1 --to reviewer --note "Tests linked; inspect edge cases"` transfers owner, token, note and receiver packet in one item transaction. `pm swarm next --agent reviewer` returns that assigned item before selecting new work, with its new token and `context`: item state, up to 50 linked files, the last three comments (up to 1024 characters each), sender and note. `files_omitted` reports any file truncation. The full item remains available through `pm show`. A returned handoff remains available until finished or handed on. Malformed handoff JSON, null/primitive/array contexts, and missing, non-decimal or mismatched context tokens are refused as `swarm_stale_fence` in both preview and claim modes, without changing item history.
 
 Shared `sync --apply`, `handoff` and `close` consume fencing tokens; reclaim and terminal reap follow their administrative recovery policies. Git `sync --apply` also checks current ownership under the tracker lease and requires `--token` when the item has a swarm token, including after a round-trip handoff. A supplied stale token is refused even when there are no new paths. Core pm commands and external SDK clients do not supply swarm tokens and can bypass this protocol; use the swarm writer commands for the fenced loop. This package does not change the host SDK. Agent principals are caller-selected identities, not an authentication system. Other optional Git worktree commands retain their existing SDK ownership contract.
