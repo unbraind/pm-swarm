@@ -6,6 +6,14 @@
 
 - Closed: Resume native close compensation after a process crash ([pm-swarm-github-44bd244dd53c-32](https://github.com/unbraind/pm-swarm/blob/main/.agents/pm/issues/pm-swarm-github-44bd244dd53c-32.toon))
 
+### Fixed
+
+- Authenticate CI release lookups and continue merged releases from their tag ([pm-swarm-ci-token-continuation](https://github.com/unbraind/pm-swarm/blob/main/.agents/pm/issues/pm-swarm-ci-token-continuation.toon))
+
+### Closed
+
+- Closed: Resume native close compensation after a process crash ([pm-swarm-github-44bd244dd53c-32](https://github.com/unbraind/pm-swarm/blob/main/.agents/pm/issues/pm-swarm-github-44bd244dd53c-32.toon))
+
 ### Dependencies
 
 - Bump the dependencies group across 1 directory with 2 updates ([#162](https://github.com/unbraind/pm-swarm/pull/162))
