@@ -1,4 +1,5 @@
-import { parseHandoffContext } from './handoff-context.ts';
+import { parseHandoffContext, readResumeDigest } from './handoff-context.ts';
+import type { ResumeDigestResult } from './handoff-context.ts';
 import { buildContinuation, replayContinuation, SYNC_HISTORY_MESSAGE } from './continuation.ts';
 import { assertBriefBudget, assertBriefIdentitySafe } from './assignment-brief.ts';
 import { advanceCapacity, laneCapacityState, interruptionRefusal } from './interruption.ts';
@@ -27,6 +28,14 @@ export const SHARED_LAND_REFUSAL = 'pm swarm land needs a git repository: landin
 
 /** Portable shared selection receipt, including optional claim or receiver context. */
 export type SharedNextReceipt = Pick<ReturnType<typeof selectNext>, 'reason' | 'warnings' | 'skipped'> & Partial<Awaited<ReturnType<SharedTracker['start']>>> & { mode: string; selected: string | null; dry_run: boolean; context?: Record<string, unknown> };
+
+/** Request a digest per committed recovery to an explicit destination. */
+export interface ReclaimDigestOptions { resumeDigest: true; tokenBudget?: number }
+
+/** Native reclaim reports successful transfers independently of refusals and digest reads. */
+type ReclaimReceipt<Row> = { dry_run: boolean; recovered: Row[]; refused: { id: string; reason: string; code?: string }[] };
+type HandoffReceipt = Awaited<ReturnType<SharedTracker['handoff']>>;
+type DigestRecovery = { id: string; agent: string; token: string } & ResumeDigestResult;
 
 /** Accept only a decimal fencing generation; a missing value is generation zero. */
 function decimalFencingGeneration(value: unknown): string | undefined {
@@ -469,7 +478,7 @@ export class SharedTracker {
   }
 
   /** Capture a compact snapshot and append its transfer evidence in the same transaction. */
-  private async transfer(item: Record<string, unknown>, to: string | undefined, note: string, lease?: Lease, history?: ItemHistoryHead, command: 'handoff' | 'reclaim' = 'handoff') {
+  private async transfer(item: Record<string, unknown>, to: string | undefined, note: string, lease?: Lease, history?: ItemHistoryHead, command: 'handoff' | 'reclaim' = 'handoff', onCommitted?: (hash: string) => void) {
     assertCloseIntentSettled(this.engine, item);
     const id = String(item.id); const token = this.nextToken(item); const at = new Date().toISOString();
     const retained = to === undefined ? undefined : item[LANE_CAPACITY_FIELD];
@@ -487,20 +496,33 @@ export class SharedTracker {
       unset: capacity.unset,
       field: [`swarm_token=${token}`, `swarm_claimed_at=${at}`, ...capacity.field, ...(to === undefined ? [] : [`swarm_handoff=${JSON.stringify(context)}`])],
       comment: [note],
-    }, item }, admitted => this.engine.client.update(admitted.id, admitted.options), { history: history! }));
+    }, item }, admitted => this.engine.client.update(admitted.id, admitted.options), {
+      history: history!, onCommitted: onCommitted === undefined ? undefined : (_before, after) => onCommitted(hashDocument(after)),
+    }));
     if (lease !== undefined) this.tokens.delete(id);
     return { id, previous_owner: item.assignee, agent: to ?? null, token, context };
   }
 
   /** Preview or recover stale swarm work, preserving unrelated owners and workflow states. */
-  async reclaim(staleAfter: number, to?: string, dryRun = false, parent?: string) {
+  async reclaim(staleAfter: number, to?: string, dryRun?: boolean, parent?: string): Promise<ReclaimReceipt<HandoffReceipt>>;
+  /** Transfer stale work and read its committed generation within the caller's budget. */
+  async reclaim(staleAfter: number, to: string, dryRun: false, parent: string | undefined, options: ReclaimDigestOptions): Promise<ReclaimReceipt<DigestRecovery>>;
+  /** Share eligibility, admission and transfer between legacy reclaim and opt-in digest requests. */
+  async reclaim(staleAfter: number, to?: string, dryRun = false, parent?: string, options?: ReclaimDigestOptions): Promise<ReclaimReceipt<HandoffReceipt | DigestRecovery>> {
     assertPrivatePathSafe({ to, parent, author: this.engine.author });
     to = to?.trim();
     if (!Number.isFinite(staleAfter) || staleAfter <= 0 || (to !== undefined && !to)) throw new Error('reclaim requires --stale-after as positive seconds and a nonempty optional --to');
+    const tokenBudget = options?.tokenBudget ?? 1600;
+    if (options !== undefined) {
+      if (options.resumeDigest !== true || to === undefined || dryRun) throw new SettingsRefusal('swarm_input_invalid', 'Use --resume-digest with --to on an applied reclaim.');
+      assertBriefBudget(tokenBudget);
+      // An older host can transfer the claim but never certify its digest. Refuse before the claim moves.
+      if (typeof this.engine.client.readItemRevision !== 'function') throw new SettingsRefusal('swarm_sdk_mismatch', 'Update the PM CLI/SDK for --resume-digest, or reclaim without it.');
+    }
     /** Share eligibility and fresh-snapshot checks between preview and mutation. */
     const evaluate = async (lease?: Lease) => {
       const statuses = resolveRuntimeStatusRegistry((await readSettings(this.engine.pmRoot)).schema);
-      const recovered = []; const refused: { id: string; reason: string; code?: string }[] = [];
+      const recovered: (HandoffReceipt | DigestRecovery)[] = []; const refused: ReclaimReceipt<never>['refused'] = [];
       for (const row of (await this.engine.corpus()).items) {
         if (isControlRecord(row) || !row.assignee?.trim() || statusIsTerminal(row.status, statuses) || (parent !== undefined && row.parent !== parent)) continue;
         if (row.assignee === this.engine.author) continue;
@@ -513,7 +535,7 @@ export class SharedTracker {
         if (Date.now() - Math.max(...times) < staleAfter * 1000) continue;
         const recovery = await recoveryItem(this.engine.client, row, refused, this.engine.pmRoot, this.engine.repo);
         if (recovery === undefined) continue;
-        const { item, historyHead } = recovery;
+        const { item, historyHead, version } = recovery;
         if (decimalFencingGeneration(item.swarm_token) === undefined) { refused.push({ id: row.id, reason: 'Malformed swarm_token; repair the fencing generation before reclaiming' }); continue; }
         try {
           const stopped = interruptionRefusal(item);
@@ -523,7 +545,14 @@ export class SharedTracker {
           const renewed = readRuntime<{ heartbeat: string }>(heartbeatPath(this.engine.pmRoot, row.assignee))?.heartbeat;
           if (renewed !== undefined && Date.now() - Date.parse(renewed) < staleAfter * 1000) continue;
           const note = `Swarm reclaim: previous owner ${row.assignee}; last heartbeat ${renewed ?? observed ?? 'not recorded'}; previous token ${String(row.swarm_token ?? '0')}; destination ${to ?? 'pool'}; claim baseline ${recorded}`;
-          recovered.push(await this.transfer(item, to, note, lease, historyHead, 'reclaim'));
+          let committedHash: string | undefined;
+          const transfer = await this.transfer(item, to, note, lease, historyHead, 'reclaim', options === undefined ? undefined : hash => { committedHash = hash; });
+          if (options === undefined) recovered.push(transfer);
+          else {
+            const { id, token } = transfer;
+            const generation = { id, agent: to!, token, version: version + 1 };
+            recovered.push({ id, agent: generation.agent, token, ...await readResumeDigest(this.engine, generation, committedHash, historyHead, tokenBudget) });
+          }
         }
         catch (error) {
           if (error instanceof CapacityRefusal) {
@@ -536,7 +565,8 @@ export class SharedTracker {
       }
       return { dry_run: dryRun, recovered, refused };
     };
-    return dryRun ? evaluate() : withSwarmLease(this.engine.pmRoot, this.engine.author, evaluate);
+    // Keep the live pin if synchronous projection and privacy checks delay a renewal.
+    return dryRun ? evaluate() : withSwarmLease(this.engine.pmRoot, this.engine.author, evaluate, options === undefined ? undefined : { allowBlocking: true });
   }
 
   /** Close through native core once; interrupted or terminal work requires explicit inspection. */

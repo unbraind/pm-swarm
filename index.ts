@@ -23,7 +23,9 @@ export { readAssignmentBrief } from './src/assignment-brief.ts';
 /** Portable assignment and exact omission receipt. */
 export type { AssignmentBrief } from './src/assignment-brief.ts';
 /** Compact shared selection and incoming-handoff result contract. */
-export type { SharedNextReceipt } from './src/shared-tracker.ts';
+export type { SharedNextReceipt, ReclaimDigestOptions } from './src/shared-tracker.ts';
+/** Portable digest and post-recovery read outcome. */
+export type { ResumeDigest, ResumeDigestResult } from './src/handoff-context.ts';
 /** Trusted crash-observer options for resumable SDK claim completion. */
 /** Expose backend-neutral exclusive resource coordination and typed remedies. */
 export { ResourceReservations, ResourceRefusal, RESOURCE_TAG } from './src/resources.ts';

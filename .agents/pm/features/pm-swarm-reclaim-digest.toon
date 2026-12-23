@@ -2,11 +2,41 @@ id: pm-swarm-reclaim-digest
 title: Return a resume digest with stale swarm recovery
 description: "A stale replacement receives bounded handoff context today, but needs a second read for acceptance criteria and linked tests."
 type: Feature
-status: open
+status: closed
 priority: 2
 tags: []
 created_at: "2026-11-21T03:27:42.829Z"
-updated_at: "2026-11-21T03:27:42.829Z"
+updated_at: "2026-12-23T20:21:34.275Z"
+deadline: "2026-12-25T20:21:29.818Z"
+closed_at: "2026-12-23T20:21:34.241Z"
+completed_at: "2026-12-23T20:21:34.241Z"
 author: codex-sol
+estimated_minutes: 240
 acceptance_criteria: "An explicit recovery destination can obtain a budgeted, generation-bound resume digest in the recovery call.; A real process takeover verifies the current generation and bounded omission evidence."
+resolution: "pm swarm reclaim --to <agent> --resume-digest [--token-budget N], and the same option in the SDK."
+expected_result: "One recovery call returns a budgeted digest bound to the new generation, with a receipt for everything left out."
+actual_result: "Ten focused tests pass, including a killed claimant, two racing recoveries and an old host; legacy output is byte-identical to main."
+comments[7]{created_at,author,text}:
+  "2026-12-23T19:51:07.762Z",codex-sol,Extend the existing reclaim transfer. Keep the legacy result unchanged when the option is absent. Project the committed item through the host SDK and use its context packer and omission receipt. Verify the committed revision and native history before delivery.
+  "2026-12-23T19:58:23.293Z",codex-sol,"The exported digest uses fields from the bound get projection, whole groups selected by the SDK context packer, and the SDK omission receipt. Budget omissions name exact fields and include a historical get command. A failed digest keeps the durable recovery token visible."
+  "2026-12-23T20:08:49.657Z",codex-sol,"Verified the frozen-clock JSON and TOON legacy receipt on main e7cc4ff and the feature source. On a certified 500-item scratch tracker, three CLI samples per mode gave median reclaim times of 1097 ms legacy, 1227 ms at 512 tokens, and 1268 ms at 1600 tokens. The measured JSON/TOON digest sizes were 978/928 bytes and 1370/1281 bytes at those respective budgets. The published older SDK floor is tracked in pm-swarm-reclaim-digest-sdk-floor."
+  "2026-12-23T20:09:37.714Z",codex-sol,"The focused V8 run covered the digest branches. Isolated break-it runs failed as expected for missing acceptance criteria, missing competing-reclaim freshness checks, wrong historical version, skipped privacy scan, missing opt-in validation, a mislabeled tiny budget, a wrong embedded retry scope, skipped final fence checks, a missing native commit witness, and changed legacy bytes."
+  "2026-12-23T20:15:06.211Z",codex-sol,"The PM-linked command passed all nine tests with the original CLI claimant killed. The existing fencing and assignment-brief suites passed 11 and 5 tests. On the published 2026.10.23 SDK, listGetProjectionFields did not advertise item_hash and typeof PmClient.prototype.readItemRevision was undefined. The installed 2026.12.23 host supplied both revision coordinates."
+  "2026-12-23T20:17:47.008Z",codex-sol,"Final focused verification passed nine tests and hit all 107 branch locations on changed source lines. The final claimant process test rejected both the missing acceptance projection and removed freshness checks. Typecheck, lint, docstring and duplication gates passed. The implementation and evidence are ready for orchestrator review."
+  "2026-12-23T20:21:32.773Z",claude-orchestrator,"Orchestrator review: read every source change. Added an upfront swarm_sdk_mismatch refusal for hosts without readItemRevision, so an old host does not move the claim before it reports a missing digest. All 51 SDK imports exist in PM CLI/SDK 2026.10.23, the declared floor."
+files[9]{path,scope}:
+  index.ts,project
+  src/admission.ts,project
+  src/assignment-brief.ts,project
+  src/capacity-command.ts,project
+  src/commands.ts,project
+  src/handoff-context.ts,project
+  src/recovery.ts,project
+  src/shared-tracker.ts,project
+  test/reclaim-digest.test.ts,project
+tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+  node --test --test-concurrency=2 test/reclaim-digest.test.ts,project,codex-sol,"2026-12-23T19:59:40.231Z",local_mutation,feat/recovery-resume-digest
+docs[1]{path,scope}:
+  README.md,project
+close_reason: "Added an optional resume digest to stale swarm recovery: the next agent gets acceptance criteria, linked tests, files, recent notes and blockers with the recovery itself."
 body: ""

@@ -2,13 +2,17 @@
 
 ## Unreleased
 
+### Added
+
+- Return a resume digest with stale swarm recovery ([pm-swarm-reclaim-digest](https://github.com/unbraind/pm-swarm/blob/main/.agents/pm/features/pm-swarm-reclaim-digest.toon))
+
 ### Fixed
 
 - Authenticate CI release lookups and continue merged releases from their tag ([pm-swarm-ci-token-continuation](https://github.com/unbraind/pm-swarm/blob/main/.agents/pm/issues/pm-swarm-ci-token-continuation.toon))
 
 ### Dependencies
 
-- Bump the pm-toolchain group with 2 updates
+- Bump the pm-toolchain group with 2 updates ([#169](https://github.com/unbraind/pm-swarm/pull/169))
 
 ## 2026.12.23 - 2026-12-23
 
