@@ -6,6 +6,10 @@ on:
     - cron: 41 * * * *
   workflow_dispatch:
     inputs:
+      publication-commit:
+        description: Protected merge SHA supplied by automated tag continuation
+        type: string
+        required: false
       retire-unpublished:
         description: Retire only owned untouched unpublished intent
         type: boolean
@@ -21,11 +25,10 @@ jobs:
       id-token: write
       issues: write
     # The shared request uses protected, exact-head squash auto-merge. Hourly reconciliation reports required checks.
-    uses: unbraind/pm-ops/.github/workflows/daily-release.yml@caed4cef747c5605482cab797ed12ead25bb85fe # v2026.12.14
+    uses: unbraind/pm-ops/.github/workflows/daily-release.yml@01c2ecdf845839fb28e5e51ea6d573e0f41f51d1 # v2026.12.23
     with:
       reconcile-only: ${{ (github.event_name == 'schedule' && github.event.schedule ==
         '41 * * * *') || inputs.retire-unpublished == true }}
       retire-unpublished: ${{ github.event_name == 'workflow_dispatch' &&
         inputs.retire-unpublished == true }}
-      release-enabled: ${{ github.repository == 'unbraind/pm-swarm' && github.ref ==
-        'refs/heads/main' && vars.PM_RELEASE_APPROVED == 'true' }}
+      release-enabled: ${{ github.repository == 'unbraind/pm-swarm' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && vars.PM_RELEASE_APPROVED == 'true' }}
