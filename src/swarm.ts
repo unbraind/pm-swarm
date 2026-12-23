@@ -2,7 +2,7 @@ import { reissueHandoff } from './handoff-context.ts';
 import { advanceCapacity, interruptionRefusal } from './interruption.ts';
 import { SYNC_HISTORY_MESSAGE } from './continuation.ts';
 import type { CapacityStatus } from './capacity.ts';
-import { assertStartWorkItem, admitCapacity, admitNextCapacity, capacityFields, capacityOrder, capacityUnset, incrementFence, isControlRecord, LANE_CAPACITY_FIELD } from './capacity.ts';
+import { assertStartWorkItem, admitCapacity, admitNextCapacity, capacityFields, capacityOrder, capacityUnset, gitFenceFlags, incrementFence, isControlRecord, LANE_CAPACITY_FIELD } from './capacity.ts';
 import { retainFailureCause } from './failure-cause.ts';
 import type { ItemHistoryHead } from './settings.ts';
 import { scheduleNext } from './fair-scheduling.ts';
@@ -28,7 +28,7 @@ import { admitReceipt } from './receipts.ts';
 import { liveItemTypes, inspectItem, inspectItems, readItem, historySnapshot, clientMutationSnapshot, nativeHistoryForClient } from './inspection.ts';
 import { StaleFenceError, withSwarmLease, retryLock } from './lease.ts';
 import type { Lease } from './lease.ts';
-import type { Candidate, Lane, SwarmSettings } from './types.ts';
+import type { Candidate, GitLaneOptions, Lane, SwarmSettings } from './types.ts';
 import { recoveryItem } from './recovery.ts';
 import { assertCloseIntentSettled, closeIntentSettled } from './close.ts';
 import { linkedTestDeadline } from './child-deadlines.ts';
@@ -92,7 +92,7 @@ export class Swarm {
   async start(id: string, overrides: Partial<SwarmSettings> = {}, strict = false, capacity?: string) {
     assertPrivatePathSafe({ id, overrides, capacity, author: this.author });
     const order = capacityOrder(capacity);
-    const retryFlags = [...(strict ? ['--strict'] : []), ...[
+    const retryFlags = [...(strict ? ['--strict'] : []), ...gitFenceFlags(overrides.git_fence), ...[
       ['--base', overrides.base], ['--root', overrides.root], ['--branch-prefix', overrides.branch_prefix],
     ].flatMap(([flag, value]) => value === undefined ? [] : [flag!, value])];
     return this.exclusive(lease => this.startLane(id, overrides, strict, lease,
@@ -105,23 +105,23 @@ export class Swarm {
   }
 
   /** Pick and publish under one lease; previews take no lease and perform no mutations. */
-  async next(parent?: string, dryRun = false, policy?: FairPolicy, capacity?: string) {
-    assertPrivatePathSafe({ parent, capacity, author: this.author });
+  async next(parent?: string, dryRun = false, policy?: FairPolicy, capacity?: string, options: GitLaneOptions = {}) {
+    assertPrivatePathSafe({ parent, capacity, options, author: this.author });
     const order = capacityOrder(capacity);
-    if (dryRun) return this.nextLane(parent, true, undefined, policy, order);
-    return this.exclusive(lease => this.nextLane(parent, false, lease, policy, order));
+    if (dryRun) return this.nextLane(parent, true, undefined, policy, order, options);
+    return this.exclusive(lease => this.nextLane(parent, false, lease, policy, order, options));
   }
 
   /** Rank ready work, exclude active overlaps, and explain every skipped candidate. */
-  private async nextLane(parent: string | undefined, dryRun: boolean, lease: Lease | undefined, policy: FairPolicy | undefined, order: string[]) {
+  private async nextLane(parent: string | undefined, dryRun: boolean, lease: Lease | undefined, policy: FairPolicy | undefined, order: string[], options: GitLaneOptions) {
     const { candidates, corpus } = await this.readyCandidates(parent);
     const active = await this.activeFootprints();
     const { chosen, unknown, reason, warnings, skipped } = policy === undefined ? selectNext(candidates, active) : policy.select(candidates, active, corpus.items);
     assertPrivatePathSafe({ reason, warnings, skipped });
     const selected = chosen?.item.id ?? null;
-    const preview = selected !== null && dryRun ? await admitNextCapacity(this, order, selected, parent, true, policy) : undefined;
-    const lane = selected !== null && !dryRun ? await this.startLane(selected, {}, !unknown, lease!,
-      (canonicalId, binding) => admitNextCapacity(this, order, canonicalId, parent, false, policy, binding)) : undefined;
+    const preview = selected !== null && dryRun ? await admitNextCapacity(this, order, selected, parent, true, policy, undefined, options.git_fence) : undefined;
+    const lane = selected !== null && !dryRun ? await this.startLane(selected, options, !unknown, lease!,
+      (canonicalId, binding) => admitNextCapacity(this, order, canonicalId, parent, false, policy, binding, options.git_fence)) : undefined;
     return { ...(preview === undefined ? {} : { capacity: preview.capacity }), ...lane, selected, dry_run: dryRun, reason, warnings, skipped };
   }
 
@@ -173,9 +173,9 @@ export class Swarm {
     const stored = item.assignee === this.author ? item[LANE_CAPACITY_FIELD] : undefined;
     const admission = await admit(String(item.id), stored);
     const binding = admission?.capacity;
-    const token = admission === undefined ? undefined : incrementFence(item.swarm_token);
+    const token = admission !== undefined || config.git_fence === true || item.swarm_token !== undefined ? incrementFence(item.swarm_token) : undefined;
     const claimedAt = nowIso();
-    const registrationFields = ['swarm_branch', 'swarm_base', 'swarm_base_ref', LANE_CAPACITY_FIELD, ...(token === undefined ? [] : ['swarm_handoff'])];
+    const registrationFields = ['swarm_branch', 'swarm_base', 'swarm_base_ref', LANE_CAPACITY_FIELD, ...(token === undefined ? [] : ['swarm_handoff', 'swarm_token', 'swarm_claimed_at'])];
     const capacity = token === undefined ? { field: capacityFields(binding), unset: capacityUnset(item, binding) }
       : advanceCapacity(item, binding, ['swarm_handoff']);
     let receipt: Pick<ClaimResult, 'item' | 'previous_assignee' | 'skipped'> | undefined; let claimed: Record<string, unknown> | undefined; let publication: Record<string, unknown> | undefined;
@@ -199,7 +199,9 @@ export class Swarm {
         const registration = (metadata: Record<string, unknown>) => Object.fromEntries(registrationFields.map(key => [key, metadata[key]]));
         assertMutationReceipt(registration(current.document.metadata), registration(publication!), 'A peer changed lane metadata; preserve its claim and Git resources before retrying.');
         const keys = registrationFields;
-        const restored: Record<string, unknown> = token === undefined ? item : { ...item, swarm_handoff: reissueHandoff(item, token) };
+        // The published generation may have been observed even when no receipt returned.
+        const retired = token === undefined ? undefined : incrementFence(token);
+        const restored = retired === undefined ? item : { ...item, swarm_token: retired, swarm_handoff: reissueHandoff(item, retired) };
         await lease.write(() => commitItemMutation({ id: item.id, item: { ...current.document.metadata, body: current.document.body }, options: { author: this.author, field: keys.filter(key => restored[key] !== undefined).map(key => `${key}=${String(restored[key])}`), unset: keys.filter(key => restored[key] === undefined) } }, admitted => this.client.update(admitted.id, admitted.options), { generation: { token: publication!.swarm_token }, history: current.historyHead, onCommitted: (_before, after) => { ownSuccessors.set(current.version + 1, { ...after.metadata, body: after.body }); } }), { announce: false });
         metadataClean = true;
       });
@@ -248,7 +250,7 @@ export class Swarm {
       await startTransition('configured');
       await lease.write(async () => commitItemMutation({ id: item.id, options: { author: this.author, field: [`swarm_branch=${branch}`, `swarm_base=${base}`, `swarm_base_ref=${config.base}`, ...capacity.field, ...(token === undefined ? [] : ['swarm_token=' + token, 'swarm_claimed_at=' + claimedAt])], unset: capacity.unset }, item: claimed! }, async admitted => {
         const published = await this.client.update(admitted.id, admitted.options); publication = published.item; return published;
-      }, { history: claimVersion === initial.version ? initial.historyHead : await readItemHistoryHead(this.pmRoot, String(item.id), claimVersion), onCommitted: (_before, after) => { publication = after.metadata; ownSuccessors.set(claimVersion + 1, { ...after.metadata, body: after.body }); } }));
+      }, { history: claimVersion === initial.version ? initial.historyHead : await readItemHistoryHead(this.pmRoot, String(item.id), claimVersion), generation: { token: claimed!.swarm_token }, onCommitted: (_before, after) => { publication = after.metadata; ownSuccessors.set(claimVersion + 1, { ...after.metadata, body: after.body }); } }));
       await startTransition('published');
       const result = { id: item.id, branch, base, worktree: path, overlap_warnings, missing_merge_drivers: missingDrivers(path), ...(typeof binding === 'string' ? { capacity: binding } : {}), ...(token === undefined ? {} : { token }) };
       await startTransition('receipt');
@@ -354,9 +356,9 @@ export class Swarm {
       const item = snapshot?.item;
       const linked = item === undefined ? lane.files : itemFootprint(item);
       const add = files.filter(path => !linked.includes(path));
+      if (item?.swarm_token !== undefined && (token !== item.swarm_token || item.assignee !== this.author)) throw new StaleFenceError(canonicalId);
       if (apply && (add.length > 0 || token !== undefined)) {
         if (item!.assignee !== this.author) throw new Error(item!.assignee ? `Item claimed by ${String(item!.assignee)}` : 'Lane is unclaimed; claim it before applying file links');
-        if (item!.swarm_token !== undefined && token !== item!.swarm_token) throw new StaleFenceError(canonicalId);
         const statuses = resolveRuntimeStatusRegistry((await readSettings(this.pmRoot)).schema);
         if (statusIsTerminal(String(item!.status), statuses)) throw new Error('No active lane for item');
         if (add.length > 0) await lease!.write(() => commitItemMutation({ id: canonicalId, options: { add, author: this.author, message: SYNC_HISTORY_MESSAGE }, item: item! }, admitted => this.client.files(admitted.id, admitted.options), { history: snapshot!.historyHead }));

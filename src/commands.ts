@@ -47,6 +47,7 @@ function overrides(options: Record<string, unknown>): Partial<SwarmSettings> {
   const orchestrator = textOption(options.progressOrchestrator); if (orchestrator !== undefined) result.progress_orchestrator = orchestrator;
   const prefix = textOption(options.branchPrefix); if (prefix !== undefined) result.branch_prefix = prefix;
   const limit = textOption(options.limit); if (limit !== undefined) result.lane_limit = Number(limit);
+  if (typeof options.gitFence === 'boolean') result.git_fence = options.gitFence;
   return result;
 }
 /** Resource actions admitted before backend construction or dispatch. */
@@ -120,7 +121,8 @@ async function dispatch(command: string, ctx: CommandHandlerContext): Promise<Re
       return { ...await readAssignmentBrief(shared.engine, id, token, budget) };
     }
     case 'next': {
-      const operation = swarm.next(textOption(ctx.options.parent), ctx.options.dryRun === true, undefined, textOption(ctx.options.capacity));
+      const args = [textOption(ctx.options.parent), ctx.options.dryRun === true, undefined, textOption(ctx.options.capacity)] as const;
+      const operation = swarm instanceof Swarm ? swarm.next(...args, opts) : swarm.next(...args);
       return laneOperation(operation, repo);
     }
     case 'start': {
@@ -201,8 +203,8 @@ export const swarmCommandDefinitions = {
   plan: { mutations: [], description: 'Partition ready unclaimed work into safe parallel waves', flags: ['parent', 'limit', 'full'], id: false },
   schedule: { mutations: [{}], description: 'Select qualified ready work with starvation promotion and handoff costs', flags: ['agent', 'skills', 'max-wait', 'parent', 'limit', 'dry-run', 'capacity'], id: false },
   brief: { mutations: [{ continuation: true, to: 'receiver' }], description: 'Read a fenced assignment or continuation, or transfer it with --to', flags: ['agent', 'token', 'token-budget', 'continuation', 'to', 'capacity'], id: true },
-  next: { mutations: [{}], description: 'Start ready work. A full capacity pool returns capacity_lanes_occupied.', flags: ['agent', 'parent', 'dry-run', 'capacity'], id: false },
-  start: { mutations: [{}], description: 'Claim an item; create a worktree lane when inside Git', flags: ['agent', 'base', 'root', 'branch-prefix', 'strict', 'capacity'], id: true },
+  next: { mutations: [{}], description: 'Start ready work. A full capacity pool returns capacity_lanes_occupied.', flags: ['agent', 'parent', 'dry-run', 'capacity', 'git-fence'], id: false },
+  start: { mutations: [{}], description: 'Claim an item; create a worktree lane when inside Git', flags: ['agent', 'base', 'root', 'branch-prefix', 'strict', 'capacity', 'git-fence'], id: true },
   status: { mutations: [], description: 'Report active lanes and overlaps; predict conflicts in Git', flags: ['full', 'watch', 'interval'], id: false },
   sync: { mutations: [{ apply: true }], description: 'Preview changed-file links; --apply records them', flags: ['agent', 'dry-run', 'apply', 'files', 'token'], id: true },
   heartbeat: { mutations: [{}], description: 'Renew agent liveness, optionally fencing an item', flags: ['agent', 'token'], id: false },
@@ -211,7 +213,7 @@ export const swarmCommandDefinitions = {
   close: { mutations: [{}], description: 'Finish and release a fenced claim atomically', flags: ['agent', 'note', 'token'], id: true },
   land: { mutations: [{ execute: true }], description: 'Find a clean landing order; --execute tests and merges locally', flags: ['execute', 'full'], id: false },
   reap: { mutations: [{}], description: 'Remove only merged terminal lanes and release own stale claims', flags: ['agent', 'dry-run'], id: false },
-  settings: { mutations: [{ apply: true }], description: 'Preview or --apply SDK swarm settings', flags: ['base', 'root', 'branch-prefix', 'limit', 'progress-orchestrator', 'operation-id', 'apply'], id: false },
+  settings: { mutations: [{ apply: true }], description: 'Preview or --apply SDK swarm settings', flags: ['base', 'root', 'branch-prefix', 'limit', 'git-fence', 'progress-orchestrator', 'operation-id', 'apply'], id: false },
 } satisfies Record<string, { description: string; flags: string[]; id: boolean; mutations: Record<string, string | boolean>[] }>;
 /** Every command path owned by the package renderer. */
 export const swarmCommandNames = Object.keys(swarmCommandDefinitions);
@@ -256,6 +258,7 @@ const capacityExamples: Readonly<Record<string, string[]>> = {
 
 /** Describe the accepted capacity value and any flags that enable it. */
 function flagDescription(command: string, flag: string): string {
+  if (flag === 'git-fence') return 'Fence fresh Git lanes. Use --no-git-fence to disable this preference. Shared, capacity-bound and previously fenced lanes keep their fences.';
   if (flag === 'capacity' && command === 'interrupt') return 'Single capacity name bound to the lane';
   if (flag === 'capacity' && command === 'brief') return capacityHelp.capacity + ' with --continuation --to';
   if (flag === 'to' && command === 'reclaim') return 'Destination for recovered claims';
@@ -281,7 +284,7 @@ export function register(api: ExtensionApi): void {
   api.registerItemFields([CAPACITY_FIELD, LANE_CAPACITY_FIELD, INTERRUPTION_FIELD, RESOURCE_REQUEST_FIELD, 'swarm_branch', 'swarm_base', 'swarm_base_ref', 'swarm_token', 'swarm_claimed_at', 'swarm_handoff', 'swarm_close_transaction', 'swarm_close_intent', 'swarm_resource_expires_at', 'swarm_preferred_agent', 'swarm_handoff_cost'].map(name => ({ name, type: 'string', optional: true })));
 
   for (const [name, definition] of Object.entries(swarmCommandDefinitions)) {
-    const flags: FlagDefinition[] = definition.flags.map(flag => ({ long: `--${flag}`, description: flagDescription(name, flag), ...(flag === 'band' ? { repeatable: true } : {}), ...(['dry-run', 'apply', 'execute', 'full', 'strict', 'watch', 'clear', 'continuation', 'resume-digest'].includes(flag) ? { value_type: 'boolean' as const } : { value_name: 'value', value_type: 'string' as const }) }));
+    const flags: FlagDefinition[] = definition.flags.map(flag => ({ long: `--${flag}`, description: flagDescription(name, flag), ...(flag === 'band' ? { repeatable: true } : {}), ...(['dry-run', 'apply', 'execute', 'full', 'strict', 'watch', 'clear', 'continuation', 'resume-digest', 'git-fence'].includes(flag) ? { value_type: 'boolean' as const } : { value_name: 'value', value_type: 'string' as const }) }));
     api.registerCommand(defineCommand({ name: `swarm ${name}`, description: definition.description, intent: 'Project management = context management: coordinate parallel agents on a shared tracker, with optional Git lanes', arguments: definition.id || name === 'heartbeat' || name === 'deadlocks' ? [{ name: name === 'capacity' ? 'name' : 'id', required: definition.id }] : [], flags, examples: capacityExamples[name] ?? [`pm swarm ${name}${definition.id ? ' task-id' : ''} --json`], run: ctx => runCommand(name, ctx) }));
   }
 }

@@ -5,7 +5,7 @@ import { Capacities, capacityDiagnosis, capacityFields, capacityName, capacityUn
 import { assertCloseIntentSettled } from './close.ts';
 import { clientMutationSnapshot, inspectItem } from './inspection.ts';
 import { StaleFenceError, withSwarmLease } from './lease.ts';
-import { assertPrivatePathSafe, commitItemMutation } from './settings.ts';
+import { assertPrivatePathSafe, commitItemMutation, SettingsRefusal } from './settings.ts';
 import type { Swarm } from './swarm.ts';
 
 /** Native item field preserving window exhaustion and the interrupted ownership generation. */
@@ -92,14 +92,18 @@ export async function interruptLane(engine: Swarm, id: string, token: string | u
   const name = capacityName(inputCapacity);
   assertPrivatePathSafe({ id, token, agent: engine.author });
   if (scanMutationSecrets(engine.author).length > 0) throw new CapacityRefusal('capacity_invalid', 'Supply a public agent identity.');
-  if (reason !== 'capacity_exhausted' || token === undefined || !/^\d+$/.test(token)) {
+  if (reason !== 'capacity_exhausted' || (token !== undefined && !/^\d+$/.test(token))) {
     throw new CapacityRefusal('capacity_invalid', 'Supply --reason capacity_exhausted and the current decimal --token.');
+  }
+  const local = await inspectItem(engine.pmRoot, engine.repo, id);
+  if (token === undefined) {
+    if (local?.item.swarm_token !== undefined) throw new StaleFenceError(String(local.item.id));
+    throw new SettingsRefusal('swarm_input_invalid', 'interrupt requires --capacity, --reason capacity_exhausted and the current --token.');
   }
   /** Reject a token or principal from a different native generation. */
   const checkOwner = (item: Record<string, unknown>) => {
     if (item.assignee !== engine.author || item.swarm_token !== token) throw new StaleFenceError(String(item.id));
   };
-  const local = await inspectItem(engine.pmRoot, engine.repo, id);
   if (local !== null) checkOwner(local.item);
   return withSwarmLease(engine.pmRoot, engine.author, async lease => {
     const { item, historyHead } = await clientMutationSnapshot(engine.pmRoot, engine.client, id);

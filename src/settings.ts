@@ -29,7 +29,7 @@ export class SettingsRefusal extends Error {
 export const swarmSettingsSection = {
   name: 'swarm',
   defaults: { base: 'main', root: '../.pm-swarm', branch_prefix: 'swarm/', lane_limit: 4 },
-  flags: { base: '--base', root: '--root', branch_prefix: '--branch-prefix', lane_limit: '--limit', progress_orchestrator: '--progress-orchestrator' },
+  flags: { base: '--base', root: '--root', branch_prefix: '--branch-prefix', lane_limit: '--limit', git_fence: '--git-fence', progress_orchestrator: '--progress-orchestrator' },
 } as const;
 
 /** Refuse nested values and report only safe structural field names, including opaque foreign keys. */
@@ -221,13 +221,15 @@ async function rawSection(pmRoot: string): Promise<Record<string, unknown>> { re
 /** Resolve only owned keys; retain foreign keys on writes without interpreting them. */
 export function resolveSwarmSettings(section: Record<string, unknown>, overrides: Partial<SwarmSettings> = {}): SwarmSettings {
   const owned = Object.fromEntries(Object.keys(swarmSettingsSection.flags).filter(key => section[key] !== undefined).map(key => [key, section[key]]));
-  const config = { ...swarmSettingsSection.defaults, ...owned, ...overrides } as SwarmSettings;
+  const { git_fence, ...otherOverrides } = overrides;
+  const config = { ...swarmSettingsSection.defaults, ...owned, ...otherOverrides, ...(git_fence === undefined ? {} : { git_fence }) } as SwarmSettings;
   for (const key of ['base', 'root', 'branch_prefix', 'progress_orchestrator'] as const) {
     const value = config[key];
     if (key === 'progress_orchestrator' && value === undefined) continue;
     if (typeof value !== 'string' || value.trim() === '' || /[\x00-\x1f\x7f]/.test(value)) throw new SettingsRefusal('swarm_settings_invalid', `Invalid swarm ${key}; supply one nonempty string without control characters.`);
   }
   if (!Number.isInteger(config.lane_limit) || config.lane_limit < 1 || config.lane_limit > 8) throw new SettingsRefusal('swarm_settings_invalid', 'swarm lane_limit must be an integer from 1 to 8; use --limit.');
+  if (config.git_fence !== undefined && typeof config.git_fence !== 'boolean') throw new SettingsRefusal('swarm_settings_invalid', 'swarm git_fence must be a boolean; use --git-fence or --no-git-fence.');
   assertPrivatePathSafe(config);
   return config;
 }

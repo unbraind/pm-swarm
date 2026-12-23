@@ -77,8 +77,11 @@ async function admitCloseRequest(engine: Swarm, item: Record<string, unknown>, n
   if (discovered !== undefined && discovered.id !== canonicalId) throw new CloseRecoveryUnsupported(canonicalId, `history/${canonicalId}.jsonl`);
   const retired = discovered !== undefined && await retiredCloseGeneration(engine, discovered, item, history);
   const journal = retired ? undefined : discovered;
-  if (journal !== undefined && (journal.author !== engine.author || journal.note.trim() !== note || journal.token !== (selected ?? null))) throw new CloseRecoveryUnsupported(canonicalId, `history/${canonicalId}.jsonl`);
-  if (journal === undefined) {
+  if (journal !== undefined) {
+    const stale = journal.author !== engine.author || journal.token !== (selected ?? null);
+    if (stale && journal.token !== null && typeof item.swarm_branch === 'string') throw new StaleFenceError(canonicalId);
+    if (stale || journal.note.trim() !== note) throw new CloseRecoveryUnsupported(canonicalId, `history/${canonicalId}.jsonl`);
+  } else {
     admitCloseProofSettings(await rawDocument(engine.pmRoot));
     admitCloseDocument(engine, item, selected, tokens, resolveRuntimeStatusRegistry((await readSettings(engine.pmRoot)).schema));
     const closedAt = history.entries.findIndex(record => record.op === 'close');

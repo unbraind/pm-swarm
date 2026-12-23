@@ -413,8 +413,8 @@ The brief reads the current SDK item and requires its current owner and token.
 A brief reflects one observed snapshot and does not renew liveness. Keep using
 the regular heartbeat and fenced write commands. An explicit handoff or reclaim
 to an agent also issues a token that works with `brief`, including for Git lanes.
-A capacity-bound Git lane returns a fencing token at acquisition. A Git lane
-with only a legacy core claim can obtain a token through a transfer.
+A capacity-bound or opt-in fenced Git lane returns a token at acquisition. A Git
+lane with only a legacy core claim can obtain a token through a transfer.
 
 The response includes the item ID, owner, token and status. Its work context
 prioritizes the title, acceptance criteria, description, declared blocker and
@@ -507,7 +507,7 @@ Privacy omissions have no follow-up command. `resume_digest_error` reports
 
 `pm swarm handoff task-id --agent worker --token 1 --to reviewer --note "Tests linked; inspect edge cases"` transfers owner, token, note and receiver packet in one item transaction. `pm swarm next --agent reviewer` returns that assigned item before selecting new work, with its new token and `context`: item state, up to 50 linked files, the last three comments (up to 1024 characters each), sender and note. `files_omitted` reports any file truncation. The full item remains available through `pm show`. A returned handoff remains available until finished or handed on. Malformed handoff JSON, null/primitive/array contexts, and missing, non-decimal or mismatched context tokens are refused as `swarm_stale_fence` in both preview and claim modes, without changing item history.
 
-Shared `sync --apply`, `handoff` and `close` consume fencing tokens; reclaim and terminal reap follow their administrative recovery policies. Git `sync --apply` also checks current ownership under the tracker lease and requires `--token` when the item has a swarm token, including after a round-trip handoff. A supplied stale token is refused even when there are no new paths. Core pm commands and external SDK clients do not supply swarm tokens and can bypass this protocol; use the swarm writer commands for the fenced loop. This package does not change the host SDK. Agent principals are caller-selected identities, not an authentication system. Other optional Git worktree commands retain their existing SDK ownership contract.
+Shared `sync --apply`, `handoff` and `close` consume fencing tokens. Git `sync --apply` checks current ownership under the tracker lease and requires the current `--token` when the item carries one, including when there are no new paths. Core pm commands and external SDK clients do not supply swarm tokens and can bypass this protocol. Agent principals are caller-selected identities.
 
 ## Optional Git worktree lanes
 
@@ -520,6 +520,18 @@ pm swarm status --watch --interval 2
 pm swarm land --json
 pm swarm land --execute
 ```
+
+Pass `--git-fence` to `next` or `start` to publish a decimal token with the Git lane fields. Fresh Git lanes default to unfenced. Set `swarm.git_fence` with `pm swarm settings --git-fence --apply` to opt in for the workspace. An explicit `--git-fence` or `--no-git-fence` overrides that setting. Capacity-bound lanes still receive tokens, and a new attachment advances any existing generation. The SDK uses `git_fence` in the `Swarm.start` overrides and the fifth `Swarm.next` argument.
+
+```sh
+pm swarm start swarm-test-parser-task --agent worker --git-fence --json | jq -c '{id,branch,token}'
+```
+
+```json
+{"id":"swarm-test-parser-task","branch":"swarm/swarm-test-parser-task","token":"1"}
+```
+
+Pass the returned token to `sync --apply`, `handoff`, `close`, item-scoped `heartbeat` and capacity `interrupt`. A failed attachment leaves any unpublished generation available for retry. If publication committed before compensation, compensation retires that generation. Agent-only `heartbeat`, Git `land` and terminal `reap`, and administrative `reclaim` keep their existing contracts without a caller token.
 
 `next` uses the same certified corpus and SDK dependency readiness as `plan`, excluding existing lanes and both own and foreign claims. It selects known footprints that do not intersect any nonterminal lane's declared footprint or actual changed paths, measured with Git from the current target's merge base. Priority sorts ascending (0 first), then creation time ascending (oldest first), then item ID. A lower priority safe item beats a higher priority overlapping item. Output includes the selection reason and skipped candidates with overlapping lane IDs and paths. `--parent` selects direct children. Both modes serialize through the tracker process pin; Git operations acquire the repository lease inside it. Git retains that pin across synchronous subprocesses that can outlast the heartbeat interval; ownership generations remain checked before writes. Git selection also checks assigned items without a local branch, including assigned-only items; the SDK claim is the final ownership check.
 
