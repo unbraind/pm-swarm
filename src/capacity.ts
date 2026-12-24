@@ -375,13 +375,18 @@ export async function admitCapacity(engine: Swarm, order: string[], itemId: stri
   throw new CapacityRefusal(code, message, { ...capacityDiagnosis(view), ...recovery });
 }
 
-/** Preserve fair ranking flags when capacity admission offers a fallback retry. */
-export function admitNextCapacity(engine: Swarm, order: string[], id: string, parent: string | undefined, dryRun: boolean, policy?: FairPolicy, binding?: unknown) {
+/** Preserve explicit Git fencing preferences when capacity admission suggests a retry. */
+export function gitFenceFlags(fence?: boolean): string[] {
+  return fence === undefined ? [] : [fence ? '--git-fence' : '--no-git-fence'];
+}
+
+/** Preserve selection flags when capacity admission offers a fallback retry. */
+export function admitNextCapacity(engine: Swarm, order: string[], id: string, parent: string | undefined, dryRun: boolean, policy?: FairPolicy, binding?: unknown, gitFence?: boolean) {
   const retry = [...(parent === undefined ? [] : ['--parent', parent]), ...(dryRun ? ['--dry-run'] : [])];
   if (policy !== undefined) {
     if (policy.skills.size > 0) retry.push('--skills', [...policy.skills].join(','));
     retry.push('--max-wait', String(policy.maxWait), '--limit', String(policy.limit));
-  }
+  } else retry.push(...gitFenceFlags(gitFence));
   return admitCapacity(engine, order, id, policy === undefined ? 'next' : 'schedule', retry, binding);
 }
 

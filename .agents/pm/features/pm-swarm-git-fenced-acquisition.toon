@@ -2,11 +2,44 @@ id: pm-swarm-git-fenced-acquisition
 title: Issue a swarm fence on fresh Git lane acquisition
 description: Git next and start currently publish a core claim and Git lane metadata. A fence first appears after transfer or recovery.
 type: Feature
-status: open
+status: closed
 priority: 2
 tags: []
 created_at: "2026-11-21T03:27:46.371Z"
-updated_at: "2026-11-21T03:27:46.371Z"
+updated_at: "2026-12-24T00:00:41.284Z"
+closed_at: "2026-12-23T23:33:57.593Z"
+completed_at: "2026-12-23T23:33:57.593Z"
 author: codex-sol
 acceptance_criteria: "Provide an opt-in or migration-compatible initial generation without breaking existing Git sync callers.; Test old clients, concurrent acquisition, publication failure cleanup and transferred generations using real Git lanes."
+resolution: next and start publish the token in the same native update as the lane fields. Compensation retires a generation that a caller may have seen.
+expected_result: An opt-in first generation that leaves existing Git sync callers unchanged.
+actual_result: "Races, a killed and replaced worker, a round trip to the same agent and failed publications keep exactly one valid token. Default output, item bytes and history equal the published 2026.12.23 package."
+comments[8]{created_at,author,text}:
+  "2026-12-23T22:58:12.435Z",codex-sol,"Use --git-fence and its boolean negation for next/start, with optional swarm.git_fence and matching SDK overrides. Reuse the native lane publication and claim-generation guard. Preserve legacy fresh defaults; advance existing generations and retire any generation exposed before a compensated publication. Keep land, reap and reclaim under their existing Git and administrative contracts."
+  "2026-12-23T23:08:32.816Z",codex-sol,"The published 2026.12.23 tarball and the new extension passed both sync directions. A same-clock run with identical Git and tracker starting bytes produced byte-identical fresh default receipts, item contents and native history. Worktree failure, rejected native publication and lost post-publication receipt each exercise native compensation in the public CLI."
+  "2026-12-23T23:12:15.521Z",codex-sol,"Both linked tests passed through pm test --run --progress. Git sync checks even zero-change apply requests, and Git close checks a matching journal fence while retaining exact receipt replay. Item heartbeat, handoff and capacity interruption refuse missing or stale generations. Landing, terminal reaping and stale-owner reclaim retain their tokenless administrative contracts."
+  "2026-12-23T23:23:33.299Z",codex-sol,"The source and documentation sweep exposed a pre-existing launcher interaction in the slow-checkout fixture. Its PATH wrapper recursively invoked the host Git guard, so the isolated process tree was stopped and its scratch directory removed. Tracked as pm-swarm-guarded-git-fixtures. The targeted rerun pins the guard executable through GIT_GUARD_REAL."
+  "2026-12-23T23:26:01.822Z",codex-sol,"All seven temporary break checks failed the expected focused assertion. They covered missing acquisition fencing, false flag precedence, reclaim reusing a predecessor generation, stale same-author sync, compensation retaining a published generation, new sync rejecting legacy lanes, and the published package admitting a write when the new receipt fence was left out of native publication. All changes used for the break checks were restored."
+  "2026-12-23T23:30:12.992Z",codex-sol,"Final linked run passed all six cases. Typecheck, lint, docstring and duplication gates passed, along with the built artifact import check and focused acquisition, fencing, capacity, command, close, source and documentation suites. The slow-checkout file passed all 13 tests after pinning the Git guard executable. Release merge-policy acceptance reproduced the same three failures on an isolated origin/main checkout and is tracked in pm-swarm-release-merge-policy-fixture."
+  "2026-12-23T23:33:56.783Z",claude-orchestrator,"Orchestrator verification: reviewed every source change and ran 96 tests in four files, including the exchange with the published 2026.12.23 package. All pass. Sync previews stay unfenced. Without the option, a new attachment to an item that already carries a generation now advances it and returns the new token, as shared lanes do; the README states this."
+  "2026-12-24T00:00:41.283Z",claude-orchestrator,"Correction after CI: without the option, the first version also advanced the generation when the receiver of a handoff attached a Git lane, which invalidated the token the receiver held and dropped the handoff context. The existing test for that contract caught it. Now the current holder keeps token and context, and an item that already carries a generation advances only when another agent takes it. Two rollback expectations rose by one because compensation retires the generation that the rolled-back publication exposed. 377 related tests pass, and a new test covers both cases."
+files[12]{path,scope}:
+  index.ts,project
+  src/admission.ts,project
+  src/capacity.ts,project
+  src/close.ts,project
+  src/commands.ts,project
+  src/interruption.ts,project
+  src/settings.ts,project
+  src/swarm.ts,project
+  src/types.ts,project
+  test/capacity-edges.test.ts,project
+  test/git-fence-compatibility.acceptance.ts,project
+  test/git-fenced-acquisition.test.ts,project
+tests[2]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+  node --test --test-concurrency=2 test/git-fenced-acquisition.test.ts,project,codex-sol,"2026-12-23T23:06:00.271Z",local_mutation,feat/git-lane-fence
+  node --test --test-concurrency=2 test/git-fence-compatibility.acceptance.ts,project,codex-sol,"2026-12-23T23:06:00.271Z",local_mutation,feat/git-lane-fence
+docs[1]{path,scope}:
+  README.md,project
+close_reason: "Git lanes can get their fencing token at the first claim with --git-fence or the swarm.git_fence setting, so a late write from a replaced agent is refused from the start."
 body: ""

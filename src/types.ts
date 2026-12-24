@@ -4,8 +4,11 @@ export interface SwarmSettings {
   root: string;
   branch_prefix: string;
   lane_limit: number;
+  git_fence?: boolean;
   progress_orchestrator?: string;
 }
+/** Per-acquisition override for the workspace Git fencing preference. */
+export type GitLaneOptions = Pick<SwarmSettings, 'git_fence'>;
 /** A ready item projected from the certified SDK corpus. */
 export interface Candidate {
   id: string;
