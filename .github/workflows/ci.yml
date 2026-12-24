@@ -110,7 +110,12 @@ jobs:
         if: steps.changes.outputs.code == 'true' && matrix.node-version == 22
         env:
           GH_TOKEN: ${{ github.token }}
-        run: npm test
+        # `npm test` limits itself to two files for small development hosts.
+        # The hosted runner has four cores, and two files at a time took up to 30 min.
+        run: |
+          npm run build
+          npm run build:test
+          node --test --test-concurrency=4 test/*.test.ts
 
       - name: Quick npm release gate
         if: steps.changes.outputs.code == 'true' && matrix.node-version == 26

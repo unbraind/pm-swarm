@@ -14,6 +14,7 @@
 
 - Harden packed non-Git fixture cleanup against Bun cache races ([pm-swarm-packed-cleanup](https://github.com/unbraind/pm-swarm/blob/main/.agents/pm/chores/pm-swarm-packed-cleanup.toon)) (recorded late, declared release v2026.10.29)
 - Use the unbrained commit identity ([pm-swarm-identity-unbrained](https://github.com/unbraind/pm-swarm/blob/main/.agents/pm/chores/pm-swarm-identity-unbrained.toon)) (recorded late, declared release v2026.11.22)
+- Run the Node 22 test files on all four hosted cores ([pm-swarm-ci-node22-cores](https://github.com/unbraind/pm-swarm/blob/main/.agents/pm/chores/pm-swarm-ci-node22-cores.toon))
 
 ## 2026.12.24 - 2026-12-24
 
