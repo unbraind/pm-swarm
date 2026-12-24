@@ -12,8 +12,13 @@
 
 ### Other
 
+- Give the Node 22 test job enough time to finish ([pm-swarm-ci-node22-cores](https://github.com/unbraind/pm-swarm/blob/main/.agents/pm/chores/pm-swarm-ci-node22-cores.toon))
 - Harden packed non-Git fixture cleanup against Bun cache races ([pm-swarm-packed-cleanup](https://github.com/unbraind/pm-swarm/blob/main/.agents/pm/chores/pm-swarm-packed-cleanup.toon)) (recorded late, declared release v2026.10.29)
 - Use the unbrained commit identity ([pm-swarm-identity-unbrained](https://github.com/unbraind/pm-swarm/blob/main/.agents/pm/chores/pm-swarm-identity-unbrained.toon)) (recorded late, declared release v2026.11.22)
+
+### Dependencies
+
+- Bump the pm-github-workflows group with 2 updates ([#174](https://github.com/unbraind/pm-swarm/pull/174))
 
 ## 2026.12.24 - 2026-12-24
 

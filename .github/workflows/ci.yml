@@ -17,7 +17,8 @@ jobs:
     # Required checks stay on fast GitHub-hosted hardware.
     runs-on: ubuntu-latest
     # Bound hosted slot occupancy; fleet jobs previously hung for over 90 minutes.
-    timeout-minutes: 30
+    # The Node 22 leg takes 21 to 30 minutes. Four files at a time are no faster there.
+    timeout-minutes: 45
     env:
       PM_TEST_DEPTH: quick
     strategy:

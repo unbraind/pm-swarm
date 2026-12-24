@@ -1,0 +1,23 @@
+id: pm-swarm-ci-node22-cores
+title: Give the Node 22 test job enough time to finish
+description: The Node 22 job took 21 to 30 minutes against a limit of 30 and was cancelled with all tests passing.
+type: Chore
+status: closed
+priority: 2
+tags[2]: ci,performance
+created_at: "2026-12-24T20:53:47.817Z"
+updated_at: "2026-12-24T21:31:01.649Z"
+deadline: "2026-12-25T20:53:47.817Z"
+closed_at: "2026-12-24T21:31:01.626Z"
+completed_at: "2026-12-24T21:31:01.626Z"
+author: claude-orchestrator
+estimated_minutes: 30
+acceptance_criteria: The Node 22 leg finishes well below its limit with the same test files. The auto-merge job has a time limit.
+resolution: The job limit is 45 minutes and the auto-merge job has a limit of 5 minutes. Four test files at a time were measured and are no faster.
+expected_result: The Node 22 leg finishes within its limit.
+actual_result: "It took 21 to 30 minutes in the last runs, which fits the new limit."
+files[2]{path,scope}:
+  .github/workflows/ci.yml,project
+  .github/workflows/dependabot-auto-merge.yml,project
+close_reason: Fixed the Node 22 test job being cancelled with all tests passing
+body: "The last four runs of the Node 22 test job took 21, 23, 29 and 30 minutes. On PR 174 all 1,545 tests passed and the job was still cancelled at its limit of 30 minutes. Running four test files at a time instead of two was measured on PR 175: 24.1 minutes against 23.5, because each test then took twice as long. The job keeps its command and gets a limit of 45 minutes."
