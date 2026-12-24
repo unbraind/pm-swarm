@@ -2,13 +2,19 @@ id: pm-swarm-assignment-brief
 title: Give each swarm worker a budgeted assignment brief
 description: "Project the selected item into one budgeted, fenced work brief for the assigned agent."
 type: Feature
-status: open
+status: closed
 priority: 2
 tags: []
 created_at: "2026-11-21T03:19:44.094Z"
-updated_at: "2026-11-21T16:16:49.944Z"
+updated_at: "2026-12-24T14:02:43.938Z"
+closed_at: "2026-12-24T14:02:43.896Z"
+completed_at: "2026-11-21T16:56:55.000Z"
 author: codex-sol
 acceptance_criteria: The current owner and exact swarm generation are required in shared and Git trackers.; Only the requested item is disclosed and JSON and TOON fit the SDK-estimated token budget with exact disclosure counts.; Concurrent real worker processes verify assignment isolation and stale-fence refusal.; README documents a measured before and after from a synthetic tracker and package gates pass.
+release: v2026.11.22
+resolution: "Workers gained a one-item brief that checked ownership and generation, fit JSON and TOON budgets, and reported omissions."
+expected_result: The acceptance criteria of this item are met on main.
+actual_result: "Checked on main: src/assignment-brief.ts:127; test/assignment-brief.test.ts:13; README.md:441"
 comments[13]{created_at,author,text}:
   "2026-11-21T03:20:13.864Z",codex-sol,"Synthetic baseline (25 tasks, core 2026.11.18): orient plus full item costs 2691 SDK-estimated JSON tokens, or 2645 with item-scoped orient. A fixed field get costs 157 but excludes recent comments and has no owner fence. Existing stale reclaim recovered one item; its 342-token receiver packet omitted acceptance criteria, and scoped core handoff context cost 849. Existing footprint planning excluded all 8 contenders with zero observed overlap admissions; fair scheduling also excluded the single skill mismatch. Implement a one-item SDK projection using the existing owner and generation, whole fields or rows, exact omission counts and the SDK estimator in both native formats. Preserve selection and add concurrent real worker acceptance."
   "2026-11-21T03:27:50.053Z",codex-sol,"Measured one assignment before handoff on the 25-task fixture: brief 479 estimated JSON tokens at a 512 cap, down 2212 (82.2%) from orient plus full get and 525 (52.3%) from explicit fields including comments. Scoped orient plus full get was 2645. The same explicit fields refused at 512. The brief retains the criteria, footprint and eight progress comments, with 11 comment rows omitted. The unchanged selection receipt was 772 tokens."
@@ -64,4 +70,5 @@ tests[4]:
 docs[2]{path,scope}:
   CHANGELOG.md,project
   README.md,project
+close_reason: "Workers gained a one-item brief that checked ownership and generation, fit JSON and TOON budgets, and reported omissions."
 body: ""

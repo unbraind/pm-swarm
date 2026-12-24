@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Give each swarm worker a budgeted assignment brief ([pm-swarm-assignment-brief](https://github.com/unbraind/pm-swarm/blob/main/.agents/pm/features/pm-swarm-assignment-brief.toon)) (recorded late, declared release v2026.11.22)
+
+### Fixed
+
+- Capacity-aware lane admission and continuation packets ([pm-swarm-capacity-aware-lane-admission](https://github.com/unbraind/pm-swarm/blob/main/.agents/pm/issues/pm-swarm-capacity-aware-lane-admission.toon)) (recorded late, declared release v2026.12.03)
+
+### Other
+
+- Harden packed non-Git fixture cleanup against Bun cache races ([pm-swarm-packed-cleanup](https://github.com/unbraind/pm-swarm/blob/main/.agents/pm/chores/pm-swarm-packed-cleanup.toon)) (recorded late, declared release v2026.10.29)
+- Use the unbrained commit identity ([pm-swarm-identity-unbrained](https://github.com/unbraind/pm-swarm/blob/main/.agents/pm/chores/pm-swarm-identity-unbrained.toon)) (recorded late, declared release v2026.11.22)
+
 ## 2026.12.24 - 2026-12-24
 
 ### Added
