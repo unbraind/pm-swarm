@@ -6,7 +6,7 @@ status: closed
 priority: 2
 tags: []
 created_at: "2026-10-20T21:12:15.689Z"
-updated_at: "2026-12-24T14:03:18.644Z"
+updated_at: "2026-12-24T14:21:05.554Z"
 closed_at: "2026-12-24T14:03:18.552Z"
 completed_at: "2026-10-29T02:44:27.000Z"
 author: codex-agent
@@ -15,7 +15,7 @@ parent: pm-swarm-shared-tracker
 release: v2026.10.29
 resolution: Packed npm and Bun tests gained bounded cleanup retries for the non-Git fixture and kept their command checks and deadline.
 expected_result: The acceptance criteria of this item are met on main.
-actual_result: "Checked on main: test/install-helpers.ts:33; test/install.acceptance.ts:155; package.json:40"
+actual_result: "Checked on main on 2026-12-23: test/install-helpers.ts:33; test/install.acceptance.ts:155; package.json:40"
 comments[3]{created_at,author,text}:
   "2026-10-20T21:16:06.241Z",codex-agent,"Deduplicated against ENOTEMPTY and Bun cleanup tracker searches. The historical Git packed fixture cleanup correction is recorded on closed pm-swarm-watch; this new item tracks the equivalent non-Git fixture, which currently lacks bounded retries. Handoff CI run 39497758293 on e68da81 first passed Node 22 but failed Node 26 packed acceptance 2/3 solely at recursive scratch Bun-cache cleanup. The unchanged-code retry passes Node 22/26, including Node 26 packed acceptance and the complete Bun release gate, 155/155 source plus 3/3 packed. This is a real intermittent fixture cleanup failure, not a timeout or a passing first attempt. No source, test, deadline or threshold was changed for the retry. Leave this follow-up open for separate cleanup hardening."
   "2026-10-21T19:56:25.616Z",codex-agent,"PR 12 review head 1ec0e7c reproduces this existing cleanup race in CI run https://github.com/unbraind/pm-swarm/actions/runs/39665163625 attempt 1. Node 22 passes 184/184 source tests and 3/3 packed acceptance. Node 26 passes 184/184 at all four 100 percent coverage thresholds, then packed acceptance reports 2/3: the non-Git case fails its disposal hook with ENOTEMPTY while removing the disposable global tracker locks directory. This is a failed cleanup attempt, not a timeout or a passing gate. The Bun full gate is not reached. No command assertion or review regression fails. Requested an unchanged-code rerun of the failed job; this item retains the independent cleanup-hardening scope and existing unchanged deadlines. No duplicate follow-up is created."

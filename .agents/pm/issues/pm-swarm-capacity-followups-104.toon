@@ -6,16 +6,16 @@ status: closed
 priority: 2
 tags[1]: "gh:unbraind/pm-swarm#104"
 created_at: "2026-11-25T20:53:47.579Z"
-updated_at: "2026-12-24T14:03:00.136Z"
+updated_at: "2026-12-24T14:21:16.730Z"
 closed_at: "2026-12-24T14:03:00.110Z"
 completed_at: "2026-12-02T20:24:31.000Z"
 author: codex-agent
 parent: pm-swarm-capacity-aware-lane-admission
 release: v2026.12.03
-repro_steps: See the description.
+repro_steps: The description and the first comments of this item record how the problem was reproduced before the fix.
 resolution: "Capacity checks gained runnable remedies, window and preview guards, checkout validation, and separate fresh claims per provider."
 expected_result: The acceptance criteria of this item are met on main.
-actual_result: "Checked on main: test/capacity-transitions.test.ts:208; test/continuation.test.ts:334; .agents/pm/issues/pm-swarm-github-44bd244dd53c-104.toon:5"
+actual_result: "Checked on main on 2026-12-23: test/capacity-transitions.test.ts:208; test/continuation.test.ts:334; .agents/pm/issues/pm-swarm-github-44bd244dd53c-104.toon"
 comments[11]{created_at,author,text}:
   "2026-11-25T20:53:52.007Z",codex-agent,"Starting from 5985d7b. Reproduce the five acceptance cases and make one pass over capacity remedies, preview selection, and window bounds."
   "2026-11-25T21:00:56.247Z",codex-agent,"Item 1: the capacity-record guard now recommends capacity --help. Disposable baseline ran the command from the refusal through the real CLI and failed with exit 2 for a missing name. The same test passes with exit 0 after the fix."

@@ -6,16 +6,16 @@ status: closed
 priority: 2
 tags[1]: "gh:unbraind/pm-swarm#99"
 created_at: "2026-11-25T08:30:21.206Z"
-updated_at: "2026-12-24T14:02:53.712Z"
+updated_at: "2026-12-24T14:21:25.245Z"
 closed_at: "2026-12-24T14:02:53.598Z"
 completed_at: "2026-12-02T20:24:31.000Z"
 author: codex-agent
 acceptance_criteria: "Declare and observe windowed capacities, enforce counted admission for next and start, fence interruptions across reclaim, and transfer a bounded continuation packet in Git and shared tracker modes."
 release: v2026.12.03
-repro_steps: See the description.
+repro_steps: "Not a defect: this item tracks the capability requested in #99. Before #102, pm swarm had no capacity, interrupt or brief --continuation command."
 resolution: "Git and shared lanes gained windowed capacity admission, fenced interruptions, and bounded continuation transfers."
 expected_result: The acceptance criteria of this item are met on main.
-actual_result: "Checked on main: src/swarm.ts:123; test/capacity-transitions.test.ts:183; test/continuation.test.ts:278"
+actual_result: "Checked on main on 2026-12-23: src/swarm.ts:123; test/capacity-transitions.test.ts:183; test/continuation.test.ts:278"
 comments[84]{created_at,author,text}:
   "2026-11-25T08:30:46.293Z",codex-agent,"Baseline reproduced in a real non-Git tracker: capacity and interrupt were missing, capacity flags on next/start and continuation on brief were rejected, and plain next admitted two workers without a quota bound. Implementing five pushed slices with native revision checks and a real process race."
   "2026-11-25T08:33:41.905Z",codex-agent,"Slice 1: capacities are native tagged items and each observation is revision-checked and appended to the item history. The read model uses the last two in-window points when both are at most 24 hours old. Revert proof: replacing the forecast with null failed the historical 56 + 8/7 forecast assertion; restored the implementation."
