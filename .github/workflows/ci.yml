@@ -17,7 +17,8 @@ jobs:
     # Required checks stay on fast GitHub-hosted hardware.
     runs-on: ubuntu-latest
     # Bound hosted slot occupancy; fleet jobs previously hung for over 90 minutes.
-    timeout-minutes: 30
+    # The Node 22 leg takes 21 to 30 minutes. Four files at a time are no faster there.
+    timeout-minutes: 45
     env:
       PM_TEST_DEPTH: quick
     strategy:
@@ -110,12 +111,7 @@ jobs:
         if: steps.changes.outputs.code == 'true' && matrix.node-version == 22
         env:
           GH_TOKEN: ${{ github.token }}
-        # `npm test` limits itself to two files for small development hosts.
-        # The hosted runner has four cores, and two files at a time took up to 30 min.
-        run: |
-          npm run build
-          npm run build:test
-          node --test --test-concurrency=4 test/*.test.ts
+        run: npm test
 
       - name: Quick npm release gate
         if: steps.changes.outputs.code == 'true' && matrix.node-version == 26
