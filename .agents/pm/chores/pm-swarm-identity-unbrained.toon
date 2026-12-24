@@ -3,12 +3,18 @@ title: Use the unbrained commit identity
 description: "Apply the 2026-11-19 owner decision to tracked fixtures, documentation, and PM history. Verify identity mapping and package gates."
 type: Chore
 pm_format_version: 2
-status: open
+status: closed
 priority: 2
 tags: []
 created_at: "2026-11-19T11:34:44.836Z"
-updated_at: "2026-11-19T15:13:17.558Z"
+updated_at: "2026-12-24T14:21:02.858Z"
+closed_at: "2026-12-24T14:03:09.698Z"
+completed_at: "2026-11-19T16:57:55.000Z"
 author: codex-sol
+release: v2026.11.22
+resolution: "Fixtures and tracker attribution adopted the approved commit identity, with mailmap and package checks recorded."
+expected_result: The acceptance criteria of this item are met on main.
+actual_result: "Checked on main on 2026-12-23: .mailmap:1; package.json:47; .agents/pm/chores/pm-swarm-identity-unbrained.toon"
 comments[8]{created_at,author,text}:
   "2026-11-19T11:34:59.176Z",codex-sol,The owner selected unbrained as the fleet commit name and retained the existing noreply address. Verify package checks and reseal affected PM histories.
   "2026-11-19T12:16:36.190Z",codex-sol,"The first test selector also matched longer helper names and started the exhaustive crash matrix. Verify the suites that directly import the changed fixtures or runtime modules, the privacy suites, and the install fixture."
@@ -139,4 +145,5 @@ tests[13]:
       source_ref: chore/commit-identity-unbrained
 docs[1]{path,scope}:
   CHANGELOG.md,project
+close_reason: "Fixtures and tracker attribution adopted the approved commit identity, with mailmap and package checks recorded."
 body: ""

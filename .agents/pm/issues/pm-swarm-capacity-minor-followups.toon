@@ -2,12 +2,13 @@ id: pm-swarm-capacity-minor-followups
 title: Planning snapshot for capacity admission follow-ups
 description: ""
 type: Issue
-status: open
+status: canceled
 priority: 2
 tags: []
 created_at: "2026-12-02T18:29:22.596Z"
-updated_at: "2026-12-06T10:53:44.255Z"
+updated_at: "2026-12-24T14:03:02.817Z"
 author: codex-agent
-comments[1]{created_at,author,text}:
+comments[2]{created_at,author,text}:
   "2026-12-06T10:53:41.194Z",codex-sol,Historical planning snapshot retained. The existing gated import pm-swarm-github-44bd244dd53c-120 owns the GitHub identity and current implementation evidence.
+  "2026-12-24T14:03:02.660Z",claude-orchestrator,"The gated issue for GitHub #120 took over from the planning snapshot, and the observation and handoff fixes landed there. Evidence on main: .agents/pm/issues/pm-swarm-capacity-minor-followups.toon:12; test/capacity.test.ts:420; test/capacity-transitions.test.ts:77"
 body: "## Capacity admission follow-ups\n\nThe current review identified six Minor findings. The links point to the original review threads.\n\n- Reject explicit `null` observation timestamps. Default only omitted timestamps to the current time. [Review thread](https://github.com/unbraind/pm-swarm/pull/102#discussion_r4702537997)\n- When a capacity observation commits before lease confirmation fails, return a partial-commit result that directs the caller to inspect the saved observation before retrying. [Review thread](https://github.com/unbraind/pm-swarm/pull/102#discussion_r4702538001)\n- Recheck hard skills on the fenced handoff snapshot before resuming the assignment. Verify that an unchanged qualified handoff still resumes without a write. [Review thread](https://github.com/unbraind/pm-swarm/pull/102#discussion_r4702538005)\n- Require the live interruption matrix row to prove that a stop was stored for the current claimant and token and that the provider reports exhaustion. [Review thread](https://github.com/unbraind/pm-swarm/pull/102#discussion_r4702538008)\n- Verify the newly stored reset time on re-declaration and require a fresh claim to succeed when the provider is unbound. [Review thread](https://github.com/unbraind/pm-swarm/pull/102#discussion_r4702538015)\n- Control the clock used by interruption timestamps. Verify refusal without a write just before the window starts and a persisted stop timestamp at the start. [Review thread](https://github.com/unbraind/pm-swarm/pull/102#discussion_r4702538020)"
