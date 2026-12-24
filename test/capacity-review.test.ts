@@ -152,7 +152,8 @@ test('review token publications keep live handoff, capacity and interruption fie
   await assert.rejects(withStartTransitionObserver(stage => {
     if (stage === 'published') throw new Error('test rollback');
   }, () => receiver.engine.start(id)), /test rollback/);
-  const rolled = await consistent(id, String(BigInt(sent.token) + 1n), 'runner');
+  // The rolled-back publication exposed one generation, so compensation retires it.
+  const rolled = await consistent(id, String(BigInt(sent.token) + 2n), 'runner');
   assert.equal(JSON.parse(String(rolled.swarm_handoff)).note, 'Continue work');
   assert.equal(rolled.swarm_branch, undefined);
   const attached = await receiver.engine.start(id);
@@ -211,7 +212,8 @@ test('review unbound attachment keeps a valid handoff and compensation only rest
   }, () => f.swarm.start(malformed)), /test rollback/);
   const after = (await f.client.get(malformed, { depth: 'full' })).item;
   assert.equal(after.swarm_handoff, undefined);
-  assert.equal(after.swarm_token, '2');
+  // Compensation retires the exposed generation 2.
+  assert.equal(after.swarm_token, '3');
   assert.equal(after.swarm_capacity, 'runner');
   assert.equal(reissueHandoff({ id: malformed, swarm_token: '1', swarm_handoff: '[]' }, '2'), undefined);
   const privateNote = ['', 'home', 'fictional-user', 'checkpoint'].join('/');

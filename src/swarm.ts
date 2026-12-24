@@ -173,7 +173,9 @@ export class Swarm {
     const stored = item.assignee === this.author ? item[LANE_CAPACITY_FIELD] : undefined;
     const admission = await admit(String(item.id), stored);
     const binding = admission?.capacity;
-    const token = admission !== undefined || config.git_fence === true || item.swarm_token !== undefined ? incrementFence(item.swarm_token) : undefined;
+    // The holder of a transferred generation keeps its token and receiver context.
+    const changesHands = item.swarm_token !== undefined && item.assignee !== this.author;
+    const token = admission !== undefined || config.git_fence === true || changesHands ? incrementFence(item.swarm_token) : undefined;
     const claimedAt = nowIso();
     const registrationFields = ['swarm_branch', 'swarm_base', 'swarm_base_ref', LANE_CAPACITY_FIELD, ...(token === undefined ? [] : ['swarm_handoff', 'swarm_token', 'swarm_claimed_at'])];
     const capacity = token === undefined ? { field: capacityFields(binding), unset: capacityUnset(item, binding) }

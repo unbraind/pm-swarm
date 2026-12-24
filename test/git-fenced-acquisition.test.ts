@@ -11,6 +11,7 @@ import { snapshotGitResources } from './git-helpers.ts';
 import { peerBytes } from './history-aba-helpers.ts';
 import { fixture } from './helpers.ts';
 import { monitorLeaseHolder, runProcess } from './process-helpers.ts';
+import { SharedTracker } from '../src/shared-tracker.ts';
 import { publicTmpdir } from './support/public-tmp.ts';
 import { testTime } from './support/time.ts';
 
@@ -256,7 +257,26 @@ test('Git acquisition compensation removes only attached resources and retires a
       rmSync(blockedPath, { recursive: true });
     } else assert.equal(existsSync(blockedPath), false);
     writeFileSync(entry, source);
-    const retry = run(f, 'start', id, ...(priorClaim ? ['--no-git-fence'] : ['--git-fence']));
+    const retry = run(f, 'start', id, '--git-fence');
     assert.equal(retry.token, priorClaim ? '3' : '1');
   }
+});
+
+test('a previously fenced item advances only when another agent takes it', async t => {
+  const f = await fixture(t, publicTmpdir());
+  const pooled = await f.item(['src/pooled.ts']);
+  const received = await f.item(['src/received.ts']);
+  const shared = new SharedTracker(f.swarm);
+  assert.equal((await shared.start(pooled)).token, '1');
+  await f.client.release(pooled);
+  const first = await shared.start(received);
+  const sent = await shared.handoff(received, 'receiver', 'Continue with the parser', first.token);
+  f.save();
+  assert.equal(run(f, 'start', pooled, '--agent', 'successor').token, '2');
+  assert.equal((await f.client.get(pooled)).item.swarm_token, '2');
+  assert.equal(run(f, 'start', received, '--agent', 'receiver').token, undefined);
+  const held = (await f.client.get(received, { depth: 'full' })).item;
+  assert.equal(held.swarm_token, sent.token);
+  assert.equal(JSON.parse(String(held.swarm_handoff)).note, 'Continue with the parser');
+  assert.deepEqual(run(f, 'sync', received, '--apply', '--files', 'src/next.ts', '--agent', 'receiver', '--token', sent.token).add, ['src/next.ts']);
 });

@@ -521,7 +521,7 @@ pm swarm land --json
 pm swarm land --execute
 ```
 
-Pass `--git-fence` to `next` or `start` to publish a decimal token with the Git lane fields. Fresh Git lanes default to unfenced. Set `swarm.git_fence` with `pm swarm settings --git-fence --apply` to opt in for the workspace. An explicit `--git-fence` or `--no-git-fence` overrides that setting. Capacity-bound lanes still receive tokens, and a new attachment advances any existing generation. The SDK uses `git_fence` in the `Swarm.start` overrides and the fifth `Swarm.next` argument.
+Pass `--git-fence` to `next` or `start` to publish a decimal token with the Git lane fields. Fresh Git lanes default to unfenced. Set `swarm.git_fence` with `pm swarm settings --git-fence --apply` to opt in for the workspace. An explicit `--git-fence` or `--no-git-fence` overrides that setting. Capacity-bound lanes still receive tokens. An item that already carries a generation advances it when another agent takes it; without the option, its current holder keeps the token and handoff context it received. The SDK uses `git_fence` in the `Swarm.start` overrides and the fifth `Swarm.next` argument.
 
 ```sh
 pm swarm start swarm-test-parser-task --agent worker --git-fence --json | jq -c '{id,branch,token}'

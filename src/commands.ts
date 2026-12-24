@@ -258,7 +258,7 @@ const capacityExamples: Readonly<Record<string, string[]>> = {
 
 /** Describe the accepted capacity value and any flags that enable it. */
 function flagDescription(command: string, flag: string): string {
-  if (flag === 'git-fence') return 'Fence fresh Git lanes. Use --no-git-fence to disable this preference. Shared, capacity-bound and previously fenced lanes keep their fences.';
+  if (flag === 'git-fence') return 'Fence fresh Git lanes. Use --no-git-fence to disable this preference. Shared and capacity-bound lanes and items that already carry a fence stay fenced.';
   if (flag === 'capacity' && command === 'interrupt') return 'Single capacity name bound to the lane';
   if (flag === 'capacity' && command === 'brief') return capacityHelp.capacity + ' with --continuation --to';
   if (flag === 'to' && command === 'reclaim') return 'Destination for recovered claims';
