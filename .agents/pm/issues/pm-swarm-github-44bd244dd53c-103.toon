@@ -6,11 +6,11 @@ status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-swarm#103","github_author:unbraind"
 created_at: "2026-11-25T15:37:09Z"
-updated_at: "2026-12-22T17:44:58.789Z"
+updated_at: "2026-12-25T10:59:01.902Z"
 closed_at: "2026-12-08T09:52:52Z"
 completed_at: "2026-12-08T09:52:52Z"
 author: pm-github
-release: v2026.12.08
+release: v2026.12.22
 comments[3]{created_at,author,text}:
   "2026-12-08T09:08:22.713Z",codex-sol,"Reused the exact imported issue record and history from the gated sync branch. The fixture reproduced 27 SDK preparation reads plus one writer read before the fix. The fixed path reads once before and once under the swarm lease, then retains the native writer head comparison. The longest selected prefix is verified once on ordinary history, with exact SDK point-in-time checks retained for unusual history."
   "2026-12-08T09:10:25.881Z",codex-sol,"Behavioral revert: the unchanged continuation tests on origin/main still matched both packet encodings for the Git and non-Git fixtures and the 1,000-entry packet, but the read bound failed at 27. The matching focused runs measured 1,693 ms versus 353 ms for preparation and 1,807 ms versus 426 ms end to end. Total SDK history reads were 28 versus 3 because one writer-lock check remains outside preparation."
@@ -34,7 +34,7 @@ github_closed_at: "2026-12-08T09:52:52Z"
 github_created_at: "2026-11-25T15:37:09Z"
 github_link_only: false
 github_number: 103
-github_release: v2026.12.08
+github_release: v2026.12.22
 github_state: closed
 github_state_reason: completed
 github_updated_at: "2026-12-08T09:52:52Z"
