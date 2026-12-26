@@ -17,7 +17,7 @@ function independentGit(): string {
   // A pinned guard would answer as well; the probe must see what each executable does on its own.
   delete bare.GIT_GUARD_REAL;
   const candidates = spawnSync('which', ['-a', 'git'], { timeout: 300000, encoding: 'utf8' }).stdout.trim().split('\n');
-  return candidates.find(candidate => spawnSync(candidate, ['--version'], { env: bare, encoding: 'utf8' }).status === 0)
+  return candidates.find(candidate => spawnSync(candidate, ['--version'], { timeout: 300000, env: bare, encoding: 'utf8' }).status === 0)
     ?? assert.fail('no Git on PATH runs without a PATH lookup');
 }
 
