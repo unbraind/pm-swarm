@@ -26,8 +26,8 @@ export function supportedHostSpec(): string {
   return `@unbrained/pm-cli@${floor}`;
 }
 
-/** Install one captured tarball with the supported host floor into an isolated non-Git consumer. */
-export async function packedNonGitConsumer(t: TestContext, manager: "npm" | "bun") {
+/** Install one captured tarball with a host, by default the supported floor, into an isolated non-Git consumer. */
+export async function packedNonGitConsumer(t: TestContext, manager: "npm" | "bun", hostSpec: string = supportedHostSpec()) {
   const bun = requireBun();
   const packageRoot = process.cwd(); const scratch = mkdtempSync(join(tmpdir(), 'swarm-shared-install-'));
   t.after(() => rm(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
@@ -48,7 +48,7 @@ export async function packedNonGitConsumer(t: TestContext, manager: "npm" | "bun
   const filename = (JSON.parse(packed.stdout) as { filename: string }[])[0].filename;
   const tarball = join(repo, filename); writeFileSync(tarball, readFileSync(join(scratch, filename)));
   writeFileSync(join(repo, 'package.json'), '{"name":"swarm-plain-consumer","private":true,"type":"module"}\n');
-  const installed = spawnSync(manager, [manager === 'npm' ? 'install' : 'add', '--ignore-scripts', supportedHostSpec(), tarball], { cwd: repo, env, encoding: 'utf8', timeout: testTime(600000) });
+  const installed = spawnSync(manager, [manager === 'npm' ? 'install' : 'add', '--ignore-scripts', hostSpec, tarball], { cwd: repo, env, encoding: 'utf8', timeout: testTime(600000) });
   assert.equal(installed.status, 0, installed.stdout + installed.stderr);
   invoke(process.execPath, ['init', 'packed-shared', '--defaults', '--agent-guidance', 'skip']);
   invoke(process.execPath, ['install', `./${filename}`, '--project']);
