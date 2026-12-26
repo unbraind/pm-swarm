@@ -2,11 +2,13 @@ id: pm-swarm-reclaim-digest-sdk-floor
 title: Certify the minimum PM SDK for resume digests
 description: The pinned PM CLI/SDK 2026.12.23 exposes the item_hash projection and readItemRevision. The published package floor 2026.10.23 lacks those revision APIs. Identify the first host with both APIs and exercise the opt-in flag from a packed consumer.
 type: Task
-status: open
+status: in_progress
 priority: 3
 tags: []
 created_at: "2026-12-23T20:08:47.412Z"
-updated_at: "2026-12-23T20:08:47.412Z"
+updated_at: "2026-12-25T23:54:20.777Z"
+assignee: pi-agent
+claim_principal: pi-agent
 author: codex-sol
 acceptance_criteria: Record the earliest tested host for the resume digest and verify the legacy reclaim receipt at the package peer floor.
 dependencies[1]{id,kind,created_at,author,source_kind,author_source}:
