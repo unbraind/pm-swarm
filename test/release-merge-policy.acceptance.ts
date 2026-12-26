@@ -1,25 +1,26 @@
 /** Exercise the pinned workflow. PM_OPS_GIT accepts an absolute mirror path or one relative to the caller. */
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
+import { pathToFileURL } from 'node:url';
 import { attestationEnabled, publishInvocationsIn } from 'pm-ops/attestation';
 import { isScalar, parseDocument } from 'yaml';
 import { gitEnvironment } from '../src/git-environment.ts';
 
-interface Candidate { repository: string; workflow: string; headSha: string; baseSha: string; tag: string; version: string }
+interface Candidate {
+  repository: string; workflow: string; headSha: string; baseSha: string; tag: string; version: string;
+  notesSha256: string; packageSha256: string; packageIntegrity: string;
+}
 interface Evidence {
   pr: { branch: string; head: string };
   requiredChecks: string[];
   mergedTree: string;
   registry: string;
-}
-interface Adapter {
-  releaseWaitReason(number: number, head: string, repo: string, api: (path: string) => Promise<unknown>,
-    proof: () => { failures: string[]; runs: string[] }): Promise<string>;
 }
 
 interface ShellStep {
@@ -27,15 +28,19 @@ interface ShellStep {
   if?: string | boolean;
   run?: string;
   shell?: string;
+  env?: Record<string, string>;
   'continue-on-error'?: unknown;
   'working-directory'?: string;
 }
 
-type ReleaseJobs = Record<string, { steps: ShellStep[] }>;
+/** A job either runs steps of its own or calls another workflow. */
+type ReleaseJobs = Record<string, { uses?: string; steps?: ShellStep[] }>;
 
 const canonicalOrigin = 'https://github.com/unbraind/pm-ops.git';
 const readyToRequest = "needs.prepare.outputs.should_release == 'true'";
-const npmPublication = "steps.continue.outputs.action != 'complete' && inputs.npm-publish";
+const npmPublication = "(steps.continue.outputs.action == 'publish' || steps.continue.outputs.action == 'recover') && inputs.npm-publish";
+/** The command the pinned request step hands to the trusted continuation. */
+const requestCommand = 'node "$CONTINUATION_SCRIPT" "$RELEASE_TRANSITION"';
 
 /** Run Git with repository-location variables removed and its destination selected explicitly. */
 function checkoutRelease(folder: string, callerRoot: string, tag: string, pin: string, env = process.env): void {
@@ -63,22 +68,30 @@ function requiresSuccess(step: ShellStep, label: string, predicate?: string): vo
   assert.ok(step['continue-on-error'] === undefined || step['continue-on-error'] === false, `${label} must fail the job on error`);
 }
 
-/** Bind execution to the enabled Bash step that owns the protected merge request. */
+/** Bind execution to the enabled Bash steps that record the release PR and own the protected merge request. */
 function requestScript(steps: ShellStep[]): string {
-  const request = steps.find(step => step.id === 'release_pr');
-  assert.ok(request?.run);
-  requiresSuccess(request, 'protected request', readyToRequest);
-  assert.equal(request.shell, 'bash');
-  assert.equal(request['working-directory'], undefined);
-  const scripts = steps.map(step => step.run ?? '').join('\n');
-  assert.equal(scripts.match(/node "\$CONTINUATION_SCRIPT" request\b/gu)?.length, 1);
-  assert.doesNotMatch(scripts, /merge_method=|^\s*sleep\s+/mu);
+  const metadata = steps.find(step => step.id === 'release_pr');
+  const request = steps.find(step => step.id === 'squash');
+  assert.ok(metadata?.run && request?.run);
+  for (const [step, label] of [[metadata, 'release metadata'], [request, 'protected request']] as const) {
+    requiresSuccess(step, label, readyToRequest);
+    assert.equal(step.shell, 'bash');
+    assert.equal(step['working-directory'], undefined);
+  }
+  assert.equal(request.env?.RELEASE_PR_NUMBER, '${{ steps.release_pr.outputs.pr_number }}', 'the protected request must act on the recorded release PR');
+  assert.equal(request.env?.RELEASE_TRANSITION, '${{ steps.release_pr.outputs.transition }}');
+  const handoffs = /node "\$CONTINUATION_SCRIPT" (?:"\$RELEASE_TRANSITION"|(?:request|finish-refresh)(?=\s|$))/gu;
+  assert.equal(steps.map(step => step.run?.match(handoffs)?.length ?? 0).reduce((total, count) => total + count, 0), 1,
+    'exactly one step may hand the protected merge to the continuation');
+  // Neighbouring steps may back off between bounded API reads; the merge request itself never waits or retries.
+  assert.doesNotMatch([metadata.run, request.run].join('\n'), /merge_method=|^\s*sleep\s+/mu);
   return request.run;
 }
 
 /** Require the pinned workflow's candidate and tree gates before every recognized package publication. */
 function verifyPublication(jobs: ReleaseJobs): void {
-  const steps = jobs.release.steps;
+  const steps = jobs.release?.steps;
+  assert.ok(steps, 'the release job must own the publication steps');
   const verify = steps.findIndex(step => step.id === 'continue' && step.run === 'node "$CONTINUATION_SCRIPT" verify');
   const tree = steps.findIndex(step => step.run?.includes('[[ "$(git rev-parse \'HEAD^{tree}\')" == "$VERIFIED_TREE" ]]'));
   assert.ok(verify >= 0 && tree > verify, 'candidate revalidation must precede tree verification');
@@ -86,8 +99,10 @@ function verifyPublication(jobs: ReleaseJobs): void {
   requiresSuccess(steps[tree], 'tree verification');
 
   let publishers = 0;
-  for (const [job, { steps }] of Object.entries(jobs)) {
-    for (const [index, step] of steps.entries()) {
+  for (const [job, definition] of Object.entries(jobs)) {
+    // A job that calls another workflow runs no script that could publish.
+    assert.ok(definition.steps || definition.uses, `${job} must run steps or call a reusable workflow`);
+    for (const [index, step] of (definition.steps ?? []).entries()) {
       const invocations = publishInvocationsIn({ file: 'workflow-step.sh', text: step.run ?? '' });
       if (!invocations.length) continue;
       assert.ok(job === 'release' && index > tree, 'publication must follow both verification steps in the release job');
@@ -100,31 +115,39 @@ function verifyPublication(jobs: ReleaseJobs): void {
   assert.ok(publishers > 0, 'npm publication step must exist');
 }
 
-/** Run the workflow's Bash step with local doubles for Git and GitHub effects. */
+/** The journal comment the workflow leaves on a release PR before it pushes the refreshed head. */
+function stagedRefresh(candidate: Candidate, number: number, branch: string): string {
+  // No earlier receipt existed, so the digest is the one of JSON null.
+  const intent = { number, branch, oldHead: '0'.repeat(40), previousDigest: createHash('sha256').update('null').digest('hex'),
+    previous: null, next: { candidate, artifactId: 1 } };
+  return `<!-- pm-ops-refresh-v1\n${JSON.stringify(intent)}\n-->`;
+}
+
+/** Run the workflow's Bash step with local doubles for GitHub effects. */
 function checkRequest(script: string, folder: string, candidate: Candidate, branch: string, pr: { number: number },
   expected: string, denied: boolean, refresh = false): void {
   const calls = join(folder, 'calls');
   const output = join(folder, 'output');
   writeFileSync(calls, '');
   writeFileSync(output, '');
+  rmSync(join(folder, 'armed'), { force: true });
   writeFileSync(join(folder, 'pr.json'), JSON.stringify(pr));
+  writeFileSync(join(folder, 'comments.json'), JSON.stringify(refresh ? [stagedRefresh(candidate, pr.number, branch)] : []));
   const result = spawnSync('/bin/bash', ['--noprofile', '--norc', '-e', '-o', 'pipefail', '-c', script], {
     cwd: folder, timeout: 30_000, encoding: 'utf8', env: {
       PATH: join(folder, 'bin'), RUNNER_TEMP: folder, GITHUB_OUTPUT: output, RELEASE_CONFIG: '{}', GH_TOKEN: 'fixture',
       NODE_OPTIONS: '--import ' + new URL('./support/release-request-fetch.ts', import.meta.url).href,
       CONTINUATION_SCRIPT: join(folder, 'scripts/release-continuation.ts'),
-      GITHUB_REPOSITORY: candidate.repository, RELEASE_PR_NUMBER: refresh ? String(pr.number) : '', ARTIFACT_ID: '1',
+      GITHUB_REPOSITORY: candidate.repository, RELEASE_PR_NUMBER: String(pr.number), ARTIFACT_ID: '1',
       CALLER_WORKFLOW: candidate.repository + '/' + candidate.workflow + '@refs/heads/main',
-      RELEASE_BASE_SHA: candidate.baseSha, RELEASE_HEAD_SHA: candidate.headSha, NPM_VERSION: candidate.version,
-      RELEASE_TAG: candidate.tag, RELEASE_BRANCH: branch, REPO_NAME: candidate.repository.split('/')[1],
-      SQUASH_DISABLED: String(denied), FIXTURE_PR: String(pr.number),
+      RELEASE_BRANCH: branch, RELEASE_TRANSITION: refresh ? 'finish-refresh' : 'request', SQUASH_DISABLED: String(denied),
     },
   });
   assert.ifError(result.error);
   assert.equal(readFileSync(calls, 'utf8'), expected + '\n', 'the request must attempt exactly one protected merge');
   assert.equal(result.status, denied ? 1 : 0, denied ? 'policy refusal must fail the workflow step' : result.stderr);
   if (denied) assert.match(result.stderr, /Squash merges are not allowed \(HTTP 405\)/u);
-  assert.equal(readFileSync(output, 'utf8'), denied ? '' : 'pr_number=' + pr.number + '\n');
+  assert.equal(readFileSync(output, 'utf8'), '', 'only the metadata step may record the release PR');
 }
 
 test('the referenced Daily Release handles protected PRs without holding the runner', async t => {
@@ -145,9 +168,12 @@ test('the referenced Daily Release handles protected PRs without holding the run
   const shared = parseDocument(readFileSync(join(folder, '.github/workflows/daily-release.yml'), 'utf8'));
   assert.deepEqual(shared.errors, []);
   const { jobs } = shared.toJS() as { jobs: ReleaseJobs };
+  // The jobs this contract binds must run steps of their own.
+  const requestSteps = jobs.request.steps, releaseSteps = jobs.release.steps;
+  assert.ok(requestSteps && releaseSteps);
 
   await t.test('the shared request delegates once and the release verifies before npm publication', () => {
-    requestScript(jobs.request.steps);
+    requestScript(requestSteps);
     verifyPublication(jobs);
   });
 
@@ -173,7 +199,7 @@ test('the referenced Daily Release handles protected PRs without holding the run
       for (const bad of [
         { if: false }, { if: '${{ false }}' }, { if: 'inputs.discard-verification' }, { 'continue-on-error': true },
       ]) {
-        const steps = jobs.release.steps.map(step => {
+        const steps = releaseSteps.map(step => {
           const selected = id === 'continue' ? step.id === id : step.run?.includes('HEAD^{tree}');
           return selected ? { ...step, ...bad } : step;
         });
@@ -181,12 +207,12 @@ test('the referenced Daily Release handles protected PRs without holding the run
       }
     }
     for (const bypass of ['always()', '!cancelled()', '${{ failure() || inputs.npm-publish }}']) {
-      const steps = jobs.release.steps.map(step => step.id === 'publish' ? { ...step, if: bypass } : step);
+      const steps = releaseSteps.map(step => step.id === 'publish' ? { ...step, if: bypass } : step);
       assert.throws(() => verifyPublication({ ...jobs, release: { steps } }), /must run/u);
     }
     const earlyPublication = { run: 'true && command npm publish artifact.tgz --provenance' };
     assert.throws(() => verifyPublication({ ...jobs, request: { steps: [earlyPublication] } }), /must follow/u);
-    const weakenedPublication = jobs.release.steps.map(step => step.id === 'publish'
+    const weakenedPublication = releaseSteps.map(step => step.id === 'publish'
       ? { ...step, run: (step.run ?? '') + '\ntrue && command npm publish artifact.tgz --provenance --no-provenance' }
       : step);
     assert.throws(() => verifyPublication({ ...jobs, release: { steps: weakenedPublication } }), /enable provenance/u);
@@ -196,42 +222,35 @@ test('the referenced Daily Release handles protected PRs without holding the run
   const { candidateFixture, evidenceFixture } = load('./test/release-continuation-fixture.ts') as {
     candidateFixture(): Candidate; evidenceFixture(): Evidence;
   };
-  const adapter = load('./scripts/release-continuation.ts') as Adapter;
   const { decideReleaseContinuation } = load('./release-continuation.ts') as {
     decideReleaseContinuation(candidate: Candidate, evidence: Evidence): string;
   };
   const candidate = candidateFixture();
-  const pr = { number: 51, state: 'open', merged: false, mergeable_state: 'clean', body: '',
+  const pr = { number: 51, state: 'open', merged: false, merge_commit_sha: null, mergeable_state: 'clean', body: '',
     user: { login: 'github-actions[bot]' }, base: { ref: 'main', repo: { full_name: candidate.repository } },
     head: { ref: evidenceFixture().pr.branch, sha: candidate.headSha, repo: { full_name: candidate.repository } } };
 
+  // Give the candidate the digests of the handoff files this fixture writes, as the trusted preparation did.
+  const notes = Buffer.from('Fixture release notes\n'), bytes = Buffer.from('Fixture package bytes\n');
+  const sha256 = (data: Buffer) => createHash('sha256').update(data).digest('hex');
+  Object.assign(candidate, { notesSha256: sha256(notes), packageSha256: sha256(bytes),
+    packageIntegrity: `sha512-${createHash('sha512').update(bytes).digest('base64')}` });
   mkdirSync(join(folder, 'release-artifact'));
   writeFileSync(join(folder, 'release-artifact/candidate.json'), JSON.stringify(candidate));
+  writeFileSync(join(folder, 'release-artifact/RELEASE_NOTES.md'), notes);
+  writeFileSync(join(folder, 'release-artifact/package.tgz'), bytes);
   const args = `pr merge ${pr.number} --repo ${candidate.repository} --auto --squash --match-head-commit ${candidate.headSha}`;
   const bin = join(folder, 'bin');
   mkdirSync(bin);
   symlinkSync(process.execPath, join(bin, 'node'));
-  symlinkSync('/usr/bin/cut', join(bin, 'cut'));
-  writeFileSync(join(bin, 'git'), [
-    '#!/bin/sh', 'case "$*" in',
-    '  "fetch origin main --force") ;;',
-    '  "ls-remote --heads origin refs/heads/$RELEASE_BRANCH")',
-    '    if [ -n "$RELEASE_PR_NUMBER" ]; then printf "%s\\trefs/heads/%s\\n" "$RELEASE_HEAD_SHA" "$RELEASE_BRANCH"; fi ;;',
-    '  "rev-parse origin/main") printf "%s\\n" "$RELEASE_BASE_SHA" ;;',
-    '  "rev-parse HEAD") printf "%s\\n" "$RELEASE_HEAD_SHA" ;;',
-    '  "push --force-with-lease=refs/heads/$RELEASE_BRANCH:"*" origin HEAD:refs/heads/$RELEASE_BRANCH") ;;',
-    '  *) printf "Unexpected fixture Git invocation\\n" >&2; exit 2 ;;',
-    'esac',
-  ].join('\n'), { mode: 0o755 });
   writeFileSync(join(bin, 'gh'), [
     '#!/bin/sh', 'case "$1 $2" in',
-    '  "pr create") printf "https://github.com/%s/pull/%s\\n" "$GITHUB_REPOSITORY" "$FIXTURE_PR" ;;',
-    '  "api graphql"|"pr edit") ;;',
     '  "pr merge")',
     '    case " $* " in *" --disable-auto "*) exit 0 ;; esac',
     '    printf "%s\\n" "$*" >> "$RUNNER_TEMP/calls"',
     '    case " $* " in *" --rebase "*) echo "Rebase merges are not allowed (HTTP 405)" >&2; exit 1;; esac',
-    '    if [ "$SQUASH_DISABLED" = true ]; then echo "Squash merges are not allowed (HTTP 405)" >&2; exit 1; fi ;;',
+    '    if [ "$SQUASH_DISABLED" = true ]; then echo "Squash merges are not allowed (HTTP 405)" >&2; exit 1; fi',
+    '    : > "$RUNNER_TEMP/armed" ;;',
     '  *) printf "Unexpected fixture GitHub invocation\\n" >&2; exit 2 ;;',
     'esac',
   ].join('\n'), { mode: 0o755 });
@@ -243,37 +262,50 @@ test('the referenced Daily Release handles protected PRs without holding the run
     ['refreshing an existing PR stops after one forbidden squash', true, true],
   ] as const) {
     await t.test(name, () => {
-      checkRequest(requestScript(jobs.request.steps), folder, candidate, pr.head.ref, pr, args, denied, refresh);
+      checkRequest(requestScript(requestSteps), folder, candidate, pr.head.ref, pr, args, denied, refresh);
     });
   }
 
   await t.test('the Bash step rejects retries and swallowed merge refusals', () => {
-    const original = requestScript(jobs.request.steps);
-    const command = 'RELEASE_PR_NUMBER="$pr_number" node "$CONTINUATION_SCRIPT" request';
+    const original = requestScript(requestSteps);
     for (const [wrapper, error] of [
       ['for attempt in 1 2 3; do COMMAND && break; done', /exactly one protected merge/u],
       ['attempt=1; until COMMAND; do (( ++attempt <= 3 )) || break; done', /exactly one protected merge/u],
       ['request() { COMMAND; }; request || request', /exactly one protected merge/u],
       ['COMMAND || true', /policy refusal must fail the workflow step/u],
     ] as const) {
-      const mutant = original.replace(command, wrapper.replace('COMMAND', command));
+      const mutant = original.replace(requestCommand, wrapper.replace('COMMAND', requestCommand));
       assert.notEqual(mutant, original, 'fault injection must wrap the real request');
       assert.throws(() => checkRequest(mutant, folder, candidate, pr.head.ref, pr, args, true), error);
     }
   });
 
+  // The adapter's module graph awaits at top level, which require() refuses; a child imports it statically.
+  const adapter = pathToFileURL(join(folder, 'scripts/release-continuation.ts')).href;
   for (const [name, failures, expected] of [
     ['pending check', [], /still settling/i],
     ['rejected check', ['required CI'], /failing: required CI/i],
   ] as const) {
-    await t.test(name, async () => {
-      const api = async (path: string) => {
-        if (path === `repos/${candidate.repository}/pulls/${pr.number}`) return { ...pr, mergeable_state: 'blocked' };
-        assert.ok(path.startsWith(`repos/${candidate.repository}/actions/runs?head_sha=${candidate.headSha}&`));
-        return { workflow_runs: [{ id: 1, head_sha: candidate.headSha, event: 'pull_request', status: 'in_progress' }] };
-      };
-      assert.match(await adapter.releaseWaitReason(pr.number, candidate.headSha, candidate.repository,
-        api, () => ({ failures: [...failures], runs: ['1'] })), expected);
+    await t.test(name, () => {
+      const result = spawnSync(process.execPath, ['--input-type=module', '--eval', `
+import {readFileSync} from 'node:fs';
+import {releaseWaitReason} from ${JSON.stringify(adapter)};
+const input=JSON.parse(readFileSync(0,'utf8'));
+const api=async path=>{
+  if(path===input.pullPath) return {...input.pr,mergeable_state:input.state};
+  if(path===input.runsPath) return {workflow_runs:input.runs};
+  throw new Error('Unexpected synthetic read: '+path);
+};
+process.stdout.write(await releaseWaitReason(input.number,input.head,input.repository,api,()=>({failures:input.failures,runs:input.runIds})));
+`], { encoding: 'utf8', timeout: 30_000, input: JSON.stringify({
+        pullPath: `repos/${candidate.repository}/pulls/${pr.number}`, pr, state: 'blocked',
+        runsPath: `repos/${candidate.repository}/actions/runs?head_sha=${candidate.headSha}&per_page=100&page=1`,
+        runs: [{ id: 1, head_sha: candidate.headSha, event: 'pull_request', status: 'in_progress' }],
+        failures: [...failures], runIds: ['1'], number: pr.number, head: candidate.headSha, repository: candidate.repository,
+      }) });
+      assert.ifError(result.error);
+      assert.equal(result.status, 0, result.stderr);
+      assert.match(result.stdout, expected);
     });
   }
 
