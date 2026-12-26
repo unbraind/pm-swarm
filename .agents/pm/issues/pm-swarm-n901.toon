@@ -2,13 +2,20 @@ id: pm-swarm-n901
 title: Deep coverage gate exhausts its 60-minute budget on eligible local runners
 description: "GitHub issue unbraind/pm-swarm#97: the deep c8 coverage stage has a fixed 60-minute deadline that eligible local runners cannot meet at PM_TEST_TIME_SCALE=3; three deep legs on an arm64 overflow runner each died at the deadline with 825 passing tests, 39 cancelled, zero assertion failures, and one leg waited 9h30m in queue. Companion coverage item: pm-swarm-9bks."
 type: Issue
-status: open
+status: closed
 priority: 1
 tags[6]: ci,coverage,"gh:unbraind/pm-swarm#97","gh:unbraind/pm-swarm#98",local-runners,performance
 created_at: "2026-11-23T05:54:56.997Z"
-updated_at: "2026-12-24T14:16:11.539Z"
+updated_at: "2026-12-26T11:49:15.837Z"
+closed_at: "2026-12-26T11:49:15.792Z"
+completed_at: "2026-12-06T16:52:39.000Z"
 author: codex-agent
 acceptance_criteria: "Measure queue wait separately from execution; Use stage timings, peak memory and actual termination reasons from comparable runs before adding more CI load; Demonstrate complete deep gate receipts with time headroom for eligible runners, or document routing the heavy gate to a runner class that can finish it; Preserve existing required checks, coverage scope and thresholds, install acceptance and strict health; An incomplete run must not become a success"
+release: v2026.12.07
+repro_steps: The description and the first comments of this item record how the problem was reproduced before the fix.
+resolution: "Duplicate of the entry for this item, which the changelog already lists. The deep checks run on GitHub-hosted runners, and all four legs finished within 35 of 120 minutes."
+expected_result: The acceptance criteria of this item are met on main.
+actual_result: "Checked on main on 2026-12-23: https://github.com/unbraind/pm-swarm/actions/runs/51780009008 (checked 2026-12-25)"
 comments[18]{created_at,author,text}:
   "2026-11-23T05:57:51.915Z",codex-agent,"Reproduction, measured from CI run 45012114155 at release head (queue wait separated from execution via the actions API): the run was created 2026-11-22T10:22:19Z. All three started deep legs ran sequentially on one Pi 4B arm64 overflow runner; each passed checkout, npm ci (about 20 s) and strict health (about 8 s), then died in the release gate step at the fixed 3600000 ms c8 deadline inside scripts/coverage-gate.ts. deep (26, bun): queued 9 h 30 m before assignment, executed 62 m 05 s. deep (22, npm): executed 63 m 13 s. deep (26, npm): executed 62 m 11 s. The interrupted receipts showed 825 passing tests, 39 cancelled, zero assertion failures in the Node 26 legs; partial coverage is not a pass and the gate correctly refused, but the deadline is a fixed constant rather than a budget sized from any measured runner runtime. The fourth leg (22, bun) was still queued over 19 h later, so queue starvation and execution budget are distinct problems. Follow-up measurements will size the c8 deadline and worker count from measured deep-leg runtime on the actual local runner classes (an x64 fleet host and a Pi 4B arm64 host, in containers capped like the controller admits them)."
   "2026-11-23T06:10:38.367Z",codex-agent,"Design, building the acceptance criteria: (1) scripts/coverage-gate.ts now reads the c8 wall-clock budget (coverageGate.deadlineMs) and the worker maximum (coverageGate.testConcurrency) from the manifest - both required, validated as positive integers, so the budget is a deliberate reviewed diff sized from measured deep-leg runtime instead of the hidden 3600000 constant; the worker maximum is capped by the parallelism the runner exposes (cgroup CPU quota included), verified on the runner hosts: a 2-CPU container reports 2 and a 3-CPU Pi container reports 3, so one manifest value sizes every runner class. (2) Every gate outcome that reaches its reconciliation decision emits a receipt: stage timings (configure/execute/reconcile), the actual termination reason (exit code, signal, or deadline), the worker count used, the gate process peak RSS and the remaining deadline headroom; a fully measured run also writes coverage/gate-receipt.json, which the deep workflow appends to the step summary. A refused run still invalidates every report (existing invariant kept), and no receipt ever claims complete on an incomplete run. (3) ci-deep.yml now measures queue wait separately from execution (first step fetches the run creation time from the actions API, records the runner-local execution start; an always() closing step records the execution span, the container cgroup memory.peak and the receipt), and gains read-only actions permission for the run-creation lookup; measurement steps are tolerant and can never fail the gate. (4) The job cap contract is enforced by test: the manifest deadline must leave at least 30 minutes of the 120-minute deep job for every non-coverage stage. Sizing runs with the fixed gate are executing now on an x64 fleet host and on the Pi 4B arm64 host where the deadline failures reproduced; the final deadlineMs/testConcurrency values and the eligibility/routing decision follow from those receipts."
@@ -44,4 +51,5 @@ tests[4]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
   node --test --test-concurrency=2 test/review-peer-budgets.test.ts,project,codex-agent,"2026-11-23T15:31:37.831Z",local_mutation,ci/deep-coverage-budget-on-local-runners
 docs[1]{path,scope}:
   docs/ci-tiers.md,project
+close_reason: "Duplicate of the entry for this item, which the changelog already lists. The deep checks run on GitHub-hosted runners, and all four legs finished within 35 of 120 minutes."
 body: ""

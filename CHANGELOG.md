@@ -4,11 +4,13 @@
 
 ### Fixed
 
+- Repair Deep runner capacity and oversized continuation fencing ([pm-swarm-deep-1206](https://github.com/unbraind/pm-swarm/blob/main/.agents/pm/issues/pm-swarm-deep-1206.toon)) (recorded late, declared release v2026.12.07)
 - Resolve the real Git binary in slow-checkout fixtures ([pm-swarm-guarded-git-fixtures](https://github.com/unbraind/pm-swarm/blob/main/.agents/pm/issues/pm-swarm-guarded-git-fixtures.toon))
 - Update release merge-policy acceptance for the pinned workflow ([pm-swarm-release-merge-policy-fixture](https://github.com/unbraind/pm-swarm/blob/main/.agents/pm/issues/pm-swarm-release-merge-policy-fixture.toon))
 
 ### Other
 
+- Adopt the released reusable Daily Release caller ([pm-swarm-release-caller-rollout](https://github.com/unbraind/pm-swarm/blob/main/.agents/pm/tasks/pm-swarm-release-caller-rollout.toon)) (recorded late, declared release v2026.11.16)
 - Certify the minimum PM SDK for resume digests ([pm-swarm-reclaim-digest-sdk-floor](https://github.com/unbraind/pm-swarm/blob/main/.agents/pm/tasks/pm-swarm-reclaim-digest-sdk-floor.toon))
 
 ## 2026.12.26 - 2026-12-26
