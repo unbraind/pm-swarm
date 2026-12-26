@@ -2,16 +2,24 @@ id: pm-swarm-release-merge-policy-fixture
 title: Update release merge-policy acceptance for the pinned workflow
 description: "The release merge-policy acceptance test fails on origin/main and on the Git fence branch with the same three failed rows. Its publication verifier reads entries from an absent job steps array, and its package fixture hits ERR_REQUIRE_ASYNC_MODULE when it loads the pinned continuation script. Adapt the fixture to the shared workflow and current Node module loading, while continuing to exercise the verification conditions locally."
 type: Issue
-status: open
+status: closed
 priority: 2
 tags: []
 created_at: "2026-12-23T23:30:10.101Z"
-updated_at: "2026-12-23T23:30:12.146Z"
+updated_at: "2026-12-26T10:25:32.370Z"
+closed_at: "2026-12-26T10:25:31.478Z"
+completed_at: "2026-12-26T10:25:31.478Z"
 author: codex-sol
 parent: pm-swarm-release-caller-rollout
-files[2]{path,scope}:
+comments[3]{created_at,author,text}:
+  "2026-12-26T05:06:15.397Z",pi-agent,"Reproduced on main: 3 failing rows of 12. Two came from verifyPublication ('Cannot read properties of undefined (reading entries)'); the third is ERR_REQUIRE_ASYNC_MODULE when require() loads the pinned continuation.\n\nCause: the pinned Daily Release (v2026.12.23) changed shape. coverage_shard and coverage_report call a reusable workflow and have no steps. The publish step now gates on action == 'publish' or 'recover' instead of action != 'complete'. The protected merge moved out of the release_pr step into a new squash step that runs the continuation with RELEASE_TRANSITION, and a review-thread step with bounded API backoff joined the job. The adapter's module graph awaits at top level, which require() refuses to load."
+  "2026-12-26T05:06:16.843Z",pi-agent,"Change in test/release-merge-policy.acceptance.ts and test/support/release-request-fetch.ts:\n- verifyPublication: a job without steps must declare uses; the publication gate is pinned to the workflow's publish-or-recover allow-list.\n- requestScript: binds release_pr and squash. Both must run when prerequisites succeed, fail the job on error, and neither may sleep or pass merge_method. The squash step must act on the PR number and transition that release_pr recorded. Exactly one step may hand the merge to the continuation. The review-thread step's backoff is not part of the merge request.\n- The squash step now runs with the real pinned continuation over a stateful synthetic GitHub transport (REST, GraphQL archive, journal comments, main ref), handoff files with real digests, and a fixture gh CLI that records every attempt and arms squash only when it accepts.\n- require() stays for the two pinned modules it can load. The adapter rows run in a child node with a static top-level import, because lint forbids dynamic import()."
+  "2026-12-26T05:06:18.178Z",pi-agent,"Evidence. Before: 9 pass, 3 fail. After: 12 of 12 pass against the canonical origin. typecheck, build, build:test, lint, docstring, duplication and changelog:check pass.\nMutation probes against mutated copies of the pinned workflow, each refused: a second merge hand-off (also when it ends the script), always() or continue-on-error on release_pr or squash, a literal PR number, sleep or merge_method in either step, the retired action gate, a dropped npm-publish input, a job with neither steps nor uses, and a delegated release job. The retry and swallow mutants of the request command are rejected. A mistyped runs path fails the wait-reason row on its unexpected-read guard.\nOpen question: the dynamic pr_number output check became a static wiring check, because the pinned workflow records the PR number in release_pr rather than in the merge request step."
+files[3]{path,scope}:
   .github/workflows/release.yml,project
   test/release-merge-policy.acceptance.ts,project
+  test/support/release-request-fetch.ts,project
 tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
   node --test --test-concurrency=2 test/release-merge-policy.acceptance.ts,project,codex-sol,"2026-12-23T23:30:12.077Z",local_mutation,feat/git-lane-fence
+close_reason: "The fixture follows the pinned Daily Release again: reusable coverage jobs, publication only on publish or recover, and a separate squash step. Every condition is kept, and exactly one step may hand over the merge. 12 of 12 tests pass; the test failed on main before."
 body: ""

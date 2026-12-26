@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Resolve the real Git binary in slow-checkout fixtures ([pm-swarm-guarded-git-fixtures](https://github.com/unbraind/pm-swarm/blob/main/.agents/pm/issues/pm-swarm-guarded-git-fixtures.toon))
+- Update release merge-policy acceptance for the pinned workflow ([pm-swarm-release-merge-policy-fixture](https://github.com/unbraind/pm-swarm/blob/main/.agents/pm/issues/pm-swarm-release-merge-policy-fixture.toon))
+
+### Other
+
+- Certify the minimum PM SDK for resume digests ([pm-swarm-reclaim-digest-sdk-floor](https://github.com/unbraind/pm-swarm/blob/main/.agents/pm/tasks/pm-swarm-reclaim-digest-sdk-floor.toon))
+
 ## 2026.12.26 - 2026-12-26
 
 No changes.

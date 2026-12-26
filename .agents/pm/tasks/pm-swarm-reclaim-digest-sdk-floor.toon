@@ -2,13 +2,22 @@ id: pm-swarm-reclaim-digest-sdk-floor
 title: Certify the minimum PM SDK for resume digests
 description: The pinned PM CLI/SDK 2026.12.23 exposes the item_hash projection and readItemRevision. The published package floor 2026.10.23 lacks those revision APIs. Identify the first host with both APIs and exercise the opt-in flag from a packed consumer.
 type: Task
-status: open
+status: closed
 priority: 3
 tags: []
 created_at: "2026-12-23T20:08:47.412Z"
-updated_at: "2026-12-23T20:08:47.412Z"
+updated_at: "2026-12-26T10:25:36.111Z"
+closed_at: "2026-12-26T10:25:35.113Z"
+completed_at: "2026-12-26T10:25:35.113Z"
 author: codex-sol
 acceptance_criteria: Record the earliest tested host for the resume digest and verify the legacy reclaim receipt at the package peer floor.
 dependencies[1]{id,kind,created_at,author,source_kind,author_source}:
   pm-swarm-reclaim-digest,related,"2026-12-23T20:08:47.412Z",codex-sol,"cli:create:dep",detected
+comments[1]{created_at,author,text}:
+  "2026-12-26T10:23:18.503Z",claude-orchestrator,"2026-12-26. Probed published PM CLI versions on scratch trackers. The item_hash projection and readItemRevision are both missing in 2026.10.23, 10.26, 10.30, 10.31, 11.1, 11.2 and 11.3, and both present in 2026.11.4, 11.10, 11.15, 11.20, 12.10, 12.20 and 12.23. The earliest tested host is therefore 2026.11.4. From the packed package: the digest works on 2026.11.4; on the peer floor 2026.10.23 it is refused before the claim moves, and the plain reclaim returns its receipt. The refusal now names the version, and the README is corrected."
+files[3]{path,scope,note}:
+  README.md,project,first host
+  src/shared-tracker.ts,project,refusal names the version
+  test/install.acceptance.ts,project,both packed hosts
+close_reason: "The earliest tested host for the resume digest is PM CLI/SDK 2026.11.4. A packed consumer returns the digest there; on the peer floor 2026.10.23 the digest is refused before the claim moves, and the plain reclaim returns its receipt."
 body: ""

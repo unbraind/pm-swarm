@@ -11,13 +11,26 @@ import { recoverySnapshotMatches } from '../src/recovery.ts';
 import { fixture } from './helpers.ts';
 import { sharedFixture } from './shared-helpers.ts';
 
+/** The first Git on PATH that answers with no PATH at all, so it never resolves `git` through PATH again. */
+function independentGit(): string {
+  const bare: NodeJS.ProcessEnv = { ...process.env, PATH: '' };
+  // A pinned guard would answer as well; the probe must see what each executable does on its own.
+  delete bare.GIT_GUARD_REAL;
+  const candidates = spawnSync('which', ['-a', 'git'], { timeout: 300000, encoding: 'utf8' }).stdout.trim().split('\n');
+  return candidates.find(candidate => spawnSync(candidate, ['--version'], { timeout: 300000, env: bare, encoding: 'utf8' }).status === 0)
+    ?? assert.fail('no Git on PATH runs without a PATH lookup');
+}
+
 for (const action of ['publication and reap', 'rollback'] as const) {
   test(`Git checkout slower than the default lease permits ${action}`, { timeout: 240000 }, async t => {
     const f = await fixture(t); const id = await f.item(); f.save();
-    const realGit = spawnSync('which', ['git'], { timeout: 300000, encoding: 'utf8' }).stdout.trim(); assert.ok(realGit);
+    // The first Git on PATH may be a guard that finds its own executable through PATH. Behind the wrapper below it
+    // would take that wrapper again without end, so pin it; every other command still passes through the guard.
+    const guard = spawnSync('which', ['git'], { timeout: 300000, encoding: 'utf8' }).stdout.trim(); assert.ok(guard);
+    process.env.GIT_GUARD_REAL = independentGit();
     const bin = join(f.root, 'slow-bin'); mkdirSync(bin);
     const log = join(f.root, 'slow-operations');
-    writeFileSync(join(bin, 'git'), `#!${process.execPath}\nimport { spawnSync } from 'node:child_process';\nimport { appendFileSync } from 'node:fs';\nconst args = process.argv.slice(2);\nif (args[0] === 'worktree' && ['add', 'remove'].includes(args[1])) {\n  const before = Date.now(); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 31000);\n  appendFileSync(${JSON.stringify(log)}, JSON.stringify({ operation: args[1], elapsed: Date.now() - before }) + '\\n');\n}\nconst result = spawnSync(${JSON.stringify(realGit)}, args, { stdio: 'inherit', timeout: 300000 });\nprocess.exit(result.status ?? 1);\n`, { mode: 0o755 });
+    writeFileSync(join(bin, 'git'), `#!${process.execPath}\nimport { spawnSync } from 'node:child_process';\nimport { appendFileSync } from 'node:fs';\nconst args = process.argv.slice(2);\nif (args[0] === 'worktree' && ['add', 'remove'].includes(args[1])) {\n  const before = Date.now(); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 31000);\n  appendFileSync(${JSON.stringify(log)}, JSON.stringify({ operation: args[1], elapsed: Date.now() - before }) + '\\n');\n}\nconst result = spawnSync(${JSON.stringify(guard)}, args, { stdio: 'inherit', timeout: 300000 });\nprocess.exit(result.status ?? 1);\n`, { mode: 0o755 });
     process.env.PATH = `${bin}:${process.env.PATH}`;
     const root = '../lanes'; const path = join(f.repo, root, `repo-${id}`);
     if (action === 'rollback') {

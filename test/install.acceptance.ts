@@ -264,6 +264,26 @@ for (const manager of ['npm', 'bun'] as const) test(`packed ${manager} recovers 
   assertPackedCrashRecovery(manager === 'npm' ? process.execPath : bun, repo, env);
 });
 
+/** Reclaim works from the peer floor on. The resume digest needs the first host with item revisions, which the README names. */
+for (const [version, digest] of [['floor', false], ['2026.11.4', true]] as const) test(`packed reclaim on the ${version} host ${digest ? 'returns' : 'refuses'} a resume digest`, { timeout: testTime(600000) }, async t => {
+  const { repo, pmRoot, host, env, invoke } = await packedNonGitConsumer(t, 'npm', digest ? `@unbrained/pm-cli@${version}` : supportedHostSpec());
+  const id = invoke(process.execPath, ['create', 'Task', 'Packed stale lane', '--acceptance-criteria', 'Preserve quoted fields.']).id as string;
+  invoke(process.execPath, ['swarm', 'start', id, '--agent', 'lost-worker']);
+  const reclaim = ['swarm', 'reclaim', '--stale-after', '0.000001', '--to', 'receiver'];
+  const result = spawnSync(process.execPath, [host, '--path', pmRoot, ...reclaim, '--resume-digest', '--json'], { cwd: repo, env, encoding: 'utf8', timeout: testTime(300000) });
+  if (digest) {
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    const [row] = (JSON.parse(result.stdout) as { recovered: { id: string; resume_digest: { agent: string; token: string; context: Record<string, unknown> } }[] }).recovered;
+    assert.deepEqual([row.id, row.resume_digest.agent, row.resume_digest.token, row.resume_digest.context.acceptance_criteria], [id, 'receiver', '2', 'Preserve quoted fields.']);
+    return;
+  }
+  assert.equal(result.status, 2, result.stdout + result.stderr);
+  assert.match(result.stdout + result.stderr, /Use PM CLI\/SDK 2026\.11\.4 or newer for --resume-digest/);
+  // The refusal left the claim alone, so the plain reclaim still finds and transfers it.
+  const [row] = invoke(process.execPath, reclaim).recovered as { id: string; agent: string; previous_agent?: string; token: string }[];
+  assert.deepEqual([row.id, row.agent, row.token], [id, 'receiver', '2']);
+});
+
 /** Exercise the complete capacity lifecycle through the shipped npm/Bun extension. */
 for (const manager of ['npm', 'bun'] as const) test(`packed ${manager} admits and transfers windowed capacity lanes without Git`, { timeout: testTime(600000) }, async t => {
   const { bun, repo, pmRoot, host, env, invoke } = await packedNonGitConsumer(t, manager);
