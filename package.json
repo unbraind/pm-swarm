@@ -1,6 +1,6 @@
 {
   "name": "pm-swarm",
-  "version": "2026.12.26",
+  "version": "2026.12.27",
   "description": "Coordinate many agents on one shared tracker with heartbeats, fenced claims and context handoff; Git lanes optional",
   "repository": {
     "type": "git",
