@@ -65,8 +65,10 @@ export class SharedTracker {
     for (const item of corpus.items) {
       if (isControlRecord(item) || !item.assignee?.trim()) continue;
       const terminal = statusIsTerminal(item.status, statuses);
-      const claim = withClaims && !terminal ? (await readItem(this.engine.client, item.id, 'claim_state')).claim_state : undefined;
-      lanes.push({ id: item.id, agent: item.assignee, files: itemFootprint(item), terminal, claimed_at: typeof item.swarm_claimed_at === 'string' ? item.swarm_claimed_at : claim?.last_claim?.ts ?? null });
+      const stored = typeof item.swarm_claimed_at === 'string' ? item.swarm_claimed_at : undefined;
+      // Only a lane that pm-swarm did not start needs a read of its own for the claim.
+      const claim = stored === undefined && withClaims && !terminal ? (await readItem(this.engine.client, item.id, 'claim_state')).claim_state : undefined;
+      lanes.push({ id: item.id, agent: item.assignee, files: itemFootprint(item), terminal, claimed_at: stored ?? claim?.last_claim?.ts ?? null });
     }
     return lanes.sort((left, right) => left.id.localeCompare(right.id));
   }
@@ -250,12 +252,15 @@ export class SharedTracker {
       const claimed = lane.claimed_at === null ? NaN : Date.parse(lane.claimed_at);
       return { ...lane, claim_age_seconds: Number.isFinite(claimed) ? Math.max(0, Math.floor((Date.now() - claimed) / 1000)) : null };
     });
-    const overlaps = [];
-    for (const [i, left] of active.entries()) for (const right of active.slice(i + 1)) {
+    // A lane without linked files can overlap every other one. Naming it once keeps
+    // the answer short; its pairs grow with the square of the lanes.
+    const known = active.filter(lane => lane.files.length > 0);
+    const overlaps = known.flatMap((left, index) => known.slice(index + 1).flatMap(right => {
       const paths = footprintOverlaps(left.files, [right]);
-      if (paths.length > 0 || left.files.length === 0) overlaps.push({ left_id: left.id, right_id: right.id, paths, unknown: left.files.length === 0 || right.files.length === 0 });
-    }
-    return { mode: 'shared-tracker', lanes, overlaps, note: 'Git ahead/behind and merge predictions are unavailable in shared-tracker mode.' };
+      return paths.length > 0 ? [{ left_id: left.id, right_id: right.id, paths }] : [];
+    }));
+    const unknown_footprints = active.filter(lane => lane.files.length === 0).map(lane => lane.id);
+    return { mode: 'shared-tracker', lanes, overlaps, unknown_footprints, note: 'Git ahead/behind and merge predictions are unavailable in shared-tracker mode.' };
   }
 
   /** Link explicit paths from one fresh item read, under the fenced write pin. */

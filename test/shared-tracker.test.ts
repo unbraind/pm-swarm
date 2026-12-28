@@ -1,6 +1,6 @@
 import { testTime } from './support/time.ts';
 import assert from 'node:assert/strict';
-import { isPmCliExpectedError } from '@unbrained/pm-cli/sdk';
+import { isPmCliExpectedError, type PmClient } from '@unbrained/pm-cli/sdk';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { writeFileSync, readFileSync } from 'node:fs';
@@ -95,6 +95,31 @@ test('expired tracker lease refuses a stalled start before item history changes'
   assert.equal((await f.shared.status()).overlaps.length, 0);
 });
 
+/** Record actual SDK item reads without replacing tracker responses. */
+function recordReads(client: PmClient): string[] {
+  const reads: string[] = []; const get = client.get.bind(client);
+  client.get = new Proxy(get, { apply: (target, receiver, args: unknown[]) => { reads.push(String(args[0])); return Reflect.apply(target, receiver, args); } });
+  return reads;
+}
+
+test('no-git status names a lane without files once, however many lanes there are', async t => {
+  const f = await sharedFixture(t); const ids: string[] = [];
+  for (let lane = 0; lane < 12; lane++) { const id = await f.item(); await f.client.update(id, { assignee: `worker-${lane}` }); ids.push(id); }
+  const known = await f.item(['src/known.ts']); await f.client.update(known, { assignee: 'worker-known' });
+  const status = await f.shared.status();
+  assert.deepEqual(status.unknown_footprints, ids.sort()); assert.deepEqual(status.overlaps, []);
+  assert.equal(status.lanes.length, 13);
+});
+
+test('status takes the claim time of a started lane from the item, without another read', async t => {
+  const f = await sharedFixture(t); const started = await f.item(['src/a.ts']); const assigned = await f.item(['src/b.ts']);
+  await f.shared.start(started); await f.client.claim(assigned);
+  const reads = recordReads(f.client);
+  const { lanes } = await f.shared.status();
+  assert.deepEqual(reads, [assigned]);
+  assert.ok(lanes.every(lane => lane.claimed_at !== null && lane.claim_age_seconds !== null));
+});
+
 test('no-git status reports claim age and declared overlaps, omitting Git measurements', async t => {
   const f = await sharedFixture(t); const a = await f.item(['src']); const b = await f.item(['src/a.ts']);
   const unknown = await f.item(); const terminal = await f.item(['done']);
@@ -102,11 +127,13 @@ test('no-git status reports claim age and declared overlaps, omitting Git measur
   await f.client.update(terminal, { status: 'closed', message: 'Fixture complete' });
   // Status must also tolerate assignments lacking a claim history event.
   const assigned = await f.item(['assigned']); await f.client.update(assigned, { assignee: 'assigned-worker' });
-  const status = f.run('swarm', 'status', '--full') as { lanes: { id: string; agent: string; claim_age_seconds: number | null; claimed_at: string | null }[]; overlaps: unknown[]; note: string };
+  const status = f.run('swarm', 'status', '--full') as { lanes: { id: string; agent: string; claim_age_seconds: number | null; claimed_at: string | null }[]; overlaps: unknown[]; unknown_footprints: string[]; note: string };
   assert.equal((await f.shared.status()).lanes.length, 4);
   assert.equal(status.lanes.length, 4); assert.ok(status.lanes.some(row => row.id === a && row.agent === 'shared-test' && row.claim_age_seconds !== null && row.claim_age_seconds >= 0));
   assert.equal(status.lanes.find(row => row.id === assigned)!.claimed_at, null);
-  assert.ok(status.overlaps.length >= 3); assert.match(status.note, /unavailable/);
+  const [left_id, right_id] = [a, b].sort(); const [path, lane_path] = left_id === a ? ['src', 'src/a.ts'] : ['src/a.ts', 'src'];
+  assert.deepEqual(status.overlaps, [{ left_id, right_id, paths: [{ lane_id: right_id, path, lane_path }] }]);
+  assert.deepEqual(status.unknown_footprints, [unknown]); assert.match(status.note, /unavailable/);
   for (const key of ['ahead', 'behind', 'predictions', 'clean_pairs', 'branch', 'sha', 'missing_merge_drivers']) assert.doesNotMatch(JSON.stringify(status), new RegExp(`"${key}"`));
 });
 
@@ -125,9 +152,7 @@ for (const operation of ['sharedLanes', 'status', 'watch'] as const) {
     const claimedAt = (await f.client.get(active)).claim_state!.last_claim!.ts;
     const history = [active, assigned, completed, terminalAssigned].map(id => join(f.pmRoot, 'history', `${id}.jsonl`));
     const before = history.map(path => readFileSync(path, 'utf8'));
-    const reads: string[] = []; const get = f.client.get.bind(f.client);
-    // Count actual SDK reads without replacing tracker responses.
-    f.client.get = new Proxy(get, { apply: (target, receiver, args: unknown[]) => { reads.push(String(args[0])); return Reflect.apply(target, receiver, args); } });
+    const reads = recordReads(f.client);
     const polls = operation === 'watch' ? 3 : 1;
     if (operation === 'sharedLanes') {
       const lanes = await f.shared.sharedLanes();

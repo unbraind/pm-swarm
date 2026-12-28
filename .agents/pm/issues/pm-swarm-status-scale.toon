@@ -1,0 +1,27 @@
+id: pm-swarm-status-scale
+title: pm swarm status lists every pair of tasks without linked files
+description: "In a shared tracker, status listed each pair of lanes with an unknown footprint. 74 assigned tasks without files made 2,701 pairs, 186 of 193 KB. With 580 lanes the command did not end within 120 seconds. Each pair says the same: the files are not known."
+type: Issue
+status: closed
+priority: 1
+tags: []
+created_at: "2026-12-28T22:53:59.929Z"
+updated_at: "2026-12-28T23:16:51.560Z"
+closed_at: "2026-12-28T23:16:48.347Z"
+completed_at: "2026-12-28T23:16:48.347Z"
+author: claude-orchestrator
+estimated_minutes: 180
+acceptance_criteria: status names a lane without linked files once in unknown_footprints; overlaps holds only pairs with overlapping files; status of 580 lanes ends; a lane that pm-swarm started needs no extra read for its claim time
+repro_steps: Assign 74 tasks without linked files in a tracker without Git and run pm swarm status --json
+resolution: "status compares only lanes with linked files and lists the others once in unknown_footprints. A lane that pm-swarm started brings its claim time in the item, so no extra read is needed."
+expected_result: "A short answer that grows with the number of lanes, not with its square"
+actual_result: "74 lanes: 193 KB before, 7 KB after. 580 lanes: no answer within 120 seconds before, 21 seconds after on a loaded machine, 55 KB. Tests for one and twelve unknown lanes pass."
+files[4]{path,scope}:
+  docs/shared-tracker-verification.md,project
+  README.md,project
+  src/shared-tracker.ts,project
+  test/shared-tracker.test.ts,project
+tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+  node --test test/shared-tracker.test.ts,project,claude-orchestrator,"2026-12-28T23:16:45.102Z",local_mutation,fix/status-at-scale
+close_reason: swarm status names lanes without linked files once
+body: ""
