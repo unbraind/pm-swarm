@@ -2,14 +2,19 @@ id: pm-swarm-option-help
 title: Explain every option in the help
 description: "The help described most options by their own name, the needed ones were not marked, and pm could not tell which one was missing."
 type: Task
-status: in_progress
+status: closed
 priority: 2
 tags[2]: agent-ux,help
 created_at: "2026-12-28T11:15:44.429Z"
-updated_at: "2026-12-28T11:45:29.801Z"
+updated_at: "2026-12-28T12:05:28.655Z"
+closed_at: "2026-12-28T12:05:26.542Z"
+completed_at: "2026-12-28T12:05:26.542Z"
 author: pi-agent
 estimated_minutes: 60
 acceptance_criteria: Every option and argument has an explanation; pm knows which options a command needs and names a missing one; a test keeps this
+resolution: A table explains each option and argument; needed options are declared to pm; refusals name their option
+expected_result: An agent can call each command from its help alone
+actual_result: The checker of the companion finds no gap; the help test and the command suites pass; the texts were read against the code
 comments[1]{created_at,author,text}:
   "2026-12-28T11:43:58.936Z",pi-agent,"Tables explain each option, switch and argument of the nineteen swarm commands, with a second text where an option means different things in two commands; interrupt (token, reason, capacity), handoff (to, note), close (note) and reclaim (stale-after) are declared as needed, so pm refuses a call without them (missing_required_option) before the package runs. Two assertions that expected the package refusal for a missing interrupt token now expect the pm one and keep a check of the empty token. Found, not fixed: --full of pm swarm land is declared but never read (src/commands.ts, land case of dispatch)."
 files[3]{path,scope,note}:
@@ -18,4 +23,5 @@ files[3]{path,scope,note}:
   test/help.test.ts,project,keeps every option explained
 tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
   node --test test/help.test.ts,project,pi-agent,"2026-12-28T11:43:55.250Z",local_mutation,fix/option-help
+close_reason: Every option is explained in the help
 body: ""
