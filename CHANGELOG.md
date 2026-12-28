@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Other
+
+- Explain every option in the help ([pm-swarm-option-help](https://github.com/unbraind/pm-swarm/blob/main/.agents/pm/tasks/pm-swarm-option-help.toon))
+
 ## 2026.12.28 - 2026-12-28
 
 ### Other
