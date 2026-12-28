@@ -86,13 +86,13 @@ function validSkill(value: string): boolean { return /^[a-zA-Z0-9_.-]{1,64}$/.te
 
 /** Validate and rank inside the existing next operation's claim lease. */
 export class FairPolicy {
-  /** Canonical caller skills. */
+  /** What the caller is able to do, as declared. An item that requires a skill missing here is not qualified; an empty set suits unskilled work. */
   readonly skills: Set<string>;
   /** Frozen clock shared by every candidate in this invocation. */
   readonly now: string;
   /** Starvation promotion threshold in seconds. */
   readonly maxWait: number;
-  /** Maximum returned decision rows. */
+  /** How many decision rows the receipt shows, at most 100. The counts are exact regardless, and the receipt says how many rows were left out. */
   readonly limit: number;
   /** Caller whose continuity discount is evaluated. */
   readonly author: string;
