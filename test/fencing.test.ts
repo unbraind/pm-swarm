@@ -120,7 +120,8 @@ test('new registered commands parse tokens and report actionable native errors w
   /** Dispatch registered handlers against the real fixture SDK. */
   const run = async (verb: string, args: string[] = [], options: Record<string, unknown> = {}) => (await harness.runCommand({ command: `swarm ${verb}`, pmRoot: f.pmRoot, args, options, global: { author: 'shared-test' } })).result;
   await run('start', [id]); await run('heartbeat'); await run('heartbeat', [id], { token: '1' });
-  await assert.rejects(run('handoff', [id]), /requires/); await assert.rejects(run('reclaim'), /positive/); await assert.rejects(run('close', [id]), /requires/);
+  for (const command of ['handoff', 'reclaim', 'close']) await assert.rejects(run(command, command === 'reclaim' ? [] : [id]), { code: 'missing_required_option' });
+  await assert.rejects(run('reclaim', [], { staleAfter: '0' }), /positive/); await assert.rejects(run('close', [id], { note: '' }), /--note/);
   await run('reclaim', [], { staleAfter: '3600', to: 'receiver' });
   await run('handoff', [id], { token: '1', to: 'receiver', note: 'Next steps' });
   const result = f.run('swarm', 'next', '--agent', 'receiver'); assert.equal(result.selected, id);
