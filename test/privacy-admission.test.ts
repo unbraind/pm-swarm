@@ -176,6 +176,8 @@ test('malformed command inputs are refused before the first tracker write', asyn
   validateCommandInputs('settings', { ...base, options: { base: 'main', root: 'lanes', branchPrefix: 'work/', progressOrchestrator: 'coordinator', limit: '2', apply: false, unused: undefined } });
   validateCommandInputs('sync', { ...base, args: ['public-item'], options: { files: 'src/a,src/b', apply: false } });
   validateCommandInputs('resource', { ...base, args: ['public-resource'], options: {} });
+  // pm refuses a command line without --capacity before; a direct caller gets the same answer here.
+  assert.throws(() => validateCommandInputs('interrupt', { ...base, args: ['public-item'], options: { reason: 'capacity_exhausted', token: '1' } }), (error: unknown) => error instanceof SettingsRefusal && /requires --capacity/.test(error.remedy));
   assert.equal(snapshot(f.pmRoot), before);
   console.log(JSON.stringify({ malformed_inputs: cases.length + 1, tracker_changes: 0 }));
 });

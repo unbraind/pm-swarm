@@ -222,26 +222,7 @@ function safeRendererResult(result: unknown): unknown {
   try { assertReceiptSafe(result); return result; }
   catch { return { code: 'swarm_private_path', required: 'Replace private user-home paths with project-relative references.' }; }
 }
-/** Describe capacity controls and give host help runnable feature examples. */
-const capacityHelp: Readonly<Record<string, string>> = {
-  capacity: 'Primary capacity and optional comma-separated retry order',
-  action: 'Capacity action: declare, observe, policy or status',
-  limit: 'Positive capacity limit in the declared unit',
-  unit: 'Public unit label used by observations and bands',
-  window: 'Window duration with s, m, h, d or w suffix',
-  'resets-at': 'ISO reset timestamp with time zone',
-  used: 'Caller-measured cumulative usage',
-  source: 'Public source label for the observation',
-  at: 'ISO observation time, defaults to now',
-  band: 'Repeatable strict threshold, such as forecast<88=3',
-  else: 'Allowed lanes when no band matches or forecast is unknown',
-  forecast: 'Projection for admission: recent, window or max (default max)',
-  continuation: 'Read the current fenced continuation packet. Add --to to transfer it.',
-  to: 'Receiver of the continuation fence',
-  reason: 'Stop reason: capacity_exhausted',
-  'token-budget': 'Maximum estimated tokens in JSON and TOON',
-  'resume-digest': 'Return budgeted resume context for each committed transfer to --to',
-};
+/** Runnable feature examples for host help. */
 const capacityExamples: Readonly<Record<string, string[]>> = {
   capacity: [
     'pm swarm capacity codex --action declare --limit 100 --unit percent --window 7d --resets-at <ISO>',
@@ -256,14 +237,132 @@ const capacityExamples: Readonly<Record<string, string[]>> = {
   reclaim: ['pm swarm reclaim --stale-after 120 --to worker --resume-digest --token-budget 1600'],
 };
 
-/** Describe the accepted capacity value and any flags that enable it. */
-function flagDescription(command: string, flag: string): string {
-  if (flag === 'git-fence') return 'Fence fresh Git lanes. Use --no-git-fence to disable this preference. Shared and capacity-bound lanes and items that already carry a fence stay fenced.';
-  if (flag === 'capacity' && command === 'interrupt') return 'Single capacity name bound to the lane';
-  if (flag === 'capacity' && command === 'brief') return capacityHelp.capacity + ' with --continuation --to';
-  if (flag === 'to' && command === 'reclaim') return 'Destination for recovered claims';
-  return Object.hasOwn(capacityExamples, command) && (flag !== 'limit' || command === 'capacity') && Object.hasOwn(capacityHelp, flag) ? capacityHelp[flag] : flag;
-}
+/** What each option means where one text fits every command that has it. */
+const OPTIONS = {
+  agent: 'Identity recorded as the acting agent; default the global --author or the author default of the tracker',
+  token: 'Decimal token from your last successful claim of the item; it proves that the fence is yours',
+  'clear': 'Remove the declared waits of the anchor resource instead of adding the ones in --resources',
+  limit: 'Most entries to report',
+  orchestrator: 'Assertion that must equal the progress orchestrator named in the settings; it never selects authority',
+  offset: 'First step row of the page, 0 or more, default 0',
+  stage: 'Witness stage: claimed, produced, reviewed or accepted; needs --step, --revision and --evidence',
+  step: 'Id of the plan step that the witness is about; needed with --stage',
+  evidence: 'Public evidence text for the witness, 1 to 4096 characters; needed with --stage',
+  unit: 'Public unit label used by observations and bands, 1 to 80 characters; needed with --action declare',
+  window: 'Window duration with s, m, h, d or w suffix, at most 366 days; needed with --action declare',
+  'resets-at': 'ISO reset timestamp with time zone; needed with --action declare',
+  used: 'Caller-measured cumulative usage in the declared unit; needed with --action observe',
+  source: 'Public source label for the observation, 1 to 80 characters; needed with --action observe',
+  at: 'ISO observation time, defaults to now',
+  band: 'Repeatable strict threshold, such as forecast<88=3; at most 32 of them; needed with --action policy',
+  else: 'Allowed lanes when no band matches or forecast is unknown, a nonnegative integer, default 0',
+  forecast: 'Projection for admission: recent, window or max (default max)',
+  ttl: 'Seconds to hold the reservation, 1 to 86400, default 300; needed with --action reserve or renew',
+  skills: 'Comma-separated skill names, at most 64, that an assignee must have; default work without skills',
+  'max-wait': 'Seconds an item may wait before it is promoted, 1 to 31536000, default 86400',
+  'token-budget': 'Maximum estimated tokens in JSON and TOON, 1 to 8192, default 1600',
+  continuation: 'Read the current fenced continuation packet. Add --to to transfer it.',
+  base: 'Branch that lanes start from and land into, default main',
+  root: 'Folder for Git worktree lanes relative to the project, default ../.pm-swarm',
+  'branch-prefix': 'Prefix of lane branch names, default swarm/',
+  strict: 'Refuse to start when the lane overlaps an active lane or its base moved',
+  'git-fence': 'Fence fresh Git lanes. Use --no-git-fence to disable this preference. Shared and capacity-bound lanes and items that already carry a fence stay fenced.',
+  watch: 'Refresh the status until you interrupt it; needed with --interval',
+  interval: 'Seconds between refreshes, 2 to 86400, default 2; needed with --watch',
+  files: 'Comma-separated project-relative paths to link; needed without Git',
+  'stale-after': 'Seconds since the last heartbeat after which a claim counts as stale',
+  'resume-digest': 'Return budgeted resume context for each committed transfer to --to; needed with --to on an applied reclaim',
+  execute: 'Test and merge the lanes locally instead of simulating the landing order',
+  'progress-orchestrator': 'Agent that may accept plan steps; without it acceptance is refused',
+  'operation-id': 'Your name for this settings change; the same name with the same input is applied once',
+} as const;
+/** What an option means in the commands where it differs from the common text. */
+const BY_COMMAND: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  deadlocks: {
+    action: 'detect, inspect or request; default inspect with an id, otherwise detect',
+    resources: 'Comma-separated ids of the resources that the anchor waits for; needed with --action request',
+    revision: 'Complete revision of the anchor resource from your last inspection; needed with --action request',
+    limit: 'Most cycles to report, 1 to 50',
+    apply: 'Record the wait declaration at --revision instead of previewing it; needed with --action request',
+  },
+  progress: {
+    revision: 'Revision from your last read of the plan; a newer one refuses the witness or the page',
+    limit: 'Most step rows of a page, 1 to 100, default 20',
+    apply: 'Append the witness to the plan instead of previewing it; needed with --stage',
+  },
+  interrupt: { reason: 'Stop reason: capacity_exhausted', capacity: 'Single capacity name bound to the lane' },
+  capacity: {
+    action: 'Capacity action: declare, observe, policy or status',
+    limit: 'Positive capacity limit in the declared unit; needed with --action declare',
+  },
+  resource: {
+    action: 'status, reserve, renew, release or publish; default status',
+    token: 'Decimal token from the reservation; needed with --action renew, release or publish',
+    note: 'Public note of at most 4096 characters; needed with --action publish',
+  },
+  plan: {
+    parent: 'Id of the item whose direct children are partitioned',
+    limit: 'Most lanes in one wave, 1 to 8, default the saved swarm lane_limit',
+    full: 'Include the complete item list and read receipts instead of the compact view',
+  },
+  schedule: {
+    parent: 'Id of the item whose direct children are scheduled',
+    limit: 'Most items to select, 1 to 100, default 20',
+    'dry-run': 'Preview the selection and claim nothing',
+    capacity: 'Primary capacity and optional comma-separated retry order',
+  },
+  brief: {
+    capacity: 'Primary capacity and optional comma-separated retry order with --continuation --to',
+    to: 'Receiver of the continuation fence; needed with --continuation',
+  },
+  next: { parent: 'Id of the item whose children are searched for ready work', 'dry-run': 'Preview the selected item and claim nothing', capacity: 'Primary capacity and optional comma-separated retry order' },
+  start: { capacity: 'Primary capacity and optional comma-separated retry order' },
+  status: { full: 'Include every SHA, tree and changed path of each lane' },
+  sync: {
+    'dry-run': 'Always preview the file links, even with --apply',
+    apply: 'Record the file links instead of previewing them',
+    token: 'Decimal token from your last successful claim; needed with --apply for a fenced item',
+  },
+  reclaim: {
+    parent: 'Id of the item whose direct children are scanned for stale claims',
+    to: 'Destination for recovered claims; without it they return to the open pool',
+    'dry-run': 'Preview the stale claims and change nothing',
+  },
+  handoff: {
+    to: 'Agent who receives the claim; must differ from --agent',
+    note: 'Context for the receiver, 1 to 4096 characters',
+    token: 'Decimal token from your last successful claim; without it only your own unfenced claim moves',
+  },
+  close: {
+    note: 'Why the item is finished, 1 to 4096 characters',
+    token: 'Decimal token from your last successful claim; without it only your own unfenced claim closes',
+  },
+  land: { full: 'Kept for older callers; pm swarm land ignores it' },
+  reap: { 'dry-run': 'List the lanes to remove and remove nothing' },
+  settings: { limit: 'Most lanes that may run in parallel, 1 to 8, default 4', apply: 'Store the settings instead of previewing them' },
+  heartbeat: { token: 'Decimal token from your last successful claim; verifies that the claim is still yours' },
+};
+/** What each argument means, by command. */
+const ARGUMENTS: Readonly<Record<string, string>> = {
+  deadlocks: 'Id of a reserved resource to inspect; without it, deadlocks are detected',
+  progress: 'Id of the plan',
+  interrupt: 'Id of the item whose lane is interrupted',
+  capacity: 'Name of the capacity, up to 40 letters, digits and hyphens, starting with a letter',
+  resource: 'Id of the resource item',
+  brief: 'Id of the item whose assignment or continuation is read',
+  sync: 'Id of the item whose changed files are linked',
+  handoff: 'Id of the item to hand off',
+  close: 'Id of the item to close',
+  start: 'Id of the item to claim',
+  heartbeat: 'Id of an item whose held claim is verified; without it only the liveness of the agent is renewed',
+};
+/** The options without which a command always refuses; pm then refuses a call that lacks them. */
+const NEEDED: Readonly<Record<string, readonly string[]>> = {
+  interrupt: ['reason', 'capacity', 'token'], handoff: ['to', 'note'], close: ['note'], reclaim: ['stale-after'],
+};
+/** Explain one option of one command once. */
+function flagDescription(command: string, flag: string): string { return BY_COMMAND[command]?.[flag] ?? OPTIONS[flag as keyof typeof OPTIONS]; }
+const SWITCHES = ['dry-run', 'apply', 'execute', 'full', 'strict', 'watch', 'clear', 'continuation', 'resume-digest', 'git-fence'] as const;
 
 /** Register portable fields and command metadata for host TOON/JSON rendering. */
 export function register(api: ExtensionApi): void {
@@ -284,7 +383,9 @@ export function register(api: ExtensionApi): void {
   api.registerItemFields([CAPACITY_FIELD, LANE_CAPACITY_FIELD, INTERRUPTION_FIELD, RESOURCE_REQUEST_FIELD, 'swarm_branch', 'swarm_base', 'swarm_base_ref', 'swarm_token', 'swarm_claimed_at', 'swarm_handoff', 'swarm_close_transaction', 'swarm_close_intent', 'swarm_resource_expires_at', 'swarm_preferred_agent', 'swarm_handoff_cost'].map(name => ({ name, type: 'string', optional: true })));
 
   for (const [name, definition] of Object.entries(swarmCommandDefinitions)) {
-    const flags: FlagDefinition[] = definition.flags.map(flag => ({ long: `--${flag}`, description: flagDescription(name, flag), ...(flag === 'band' ? { repeatable: true } : {}), ...(['dry-run', 'apply', 'execute', 'full', 'strict', 'watch', 'clear', 'continuation', 'resume-digest', 'git-fence'].includes(flag) ? { value_type: 'boolean' as const } : { value_name: 'value', value_type: 'string' as const }) }));
-    api.registerCommand(defineCommand({ name: `swarm ${name}`, description: definition.description, intent: 'Project management = context management: coordinate parallel agents on a shared tracker, with optional Git lanes', arguments: definition.id || name === 'heartbeat' || name === 'deadlocks' ? [{ name: name === 'capacity' ? 'name' : 'id', required: definition.id }] : [], flags, examples: capacityExamples[name] ?? [`pm swarm ${name}${definition.id ? ' task-id' : ''} --json`], run: ctx => runCommand(name, ctx) }));
+    const needed = NEEDED[name] ?? [];
+    const flags: FlagDefinition[] = definition.flags.map(flag => ({ long: `--${flag}`, description: flagDescription(name, flag), ...(flag === 'band' ? { repeatable: true } : {}), ...(SWITCHES.includes(flag as typeof SWITCHES[number]) ? { value_type: 'boolean' as const } : { value_name: 'value', value_type: 'string' as const }), ...(needed.includes(flag) ? { required: true } : {}) }));
+    const argument = definition.id || name === 'heartbeat' || name === 'deadlocks' ? [{ name: name === 'capacity' ? 'name' : 'id', required: definition.id, description: ARGUMENTS[name]! }] : [];
+    api.registerCommand(defineCommand({ name: `swarm ${name}`, description: definition.description, intent: 'Project management = context management: coordinate parallel agents on a shared tracker, with optional Git lanes', arguments: argument, flags, examples: capacityExamples[name] ?? [`pm swarm ${name}${definition.id ? ' task-id' : ''} --json`], run: ctx => runCommand(name, ctx) }));
   }
 }

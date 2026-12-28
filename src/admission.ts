@@ -24,7 +24,7 @@ export function validateCommandInputs(command: string, ctx: CommandHandlerContex
     }
     if (['dryRun', 'apply', 'execute', 'full', 'strict', 'watch', 'clear', 'continuation', 'resumeDigest', 'gitFence'].includes(name)) {
       if (typeof value !== 'boolean') invalid('Supply boolean switches without a value.');
-    } else if (typeof value !== 'string' || !value.trim()) invalid('Supply one nonempty value for each flag.');
+    } else if (typeof value !== 'string' || !value.trim()) invalid(`Supply one nonempty value for --${name.replace(/[A-Z]/g, letter => `-${letter.toLowerCase()}`)}.`);
   }
   validateActionInputs(command, ctx.options);
   const options = ctx.options as Record<string, string | boolean | undefined>;

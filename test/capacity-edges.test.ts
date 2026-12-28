@@ -107,6 +107,7 @@ test('interrupt validates portable records, writer fences and the command shape'
   const id = await f.item(['src/lane.ts']);
   const claim = await f.shared.start(id, {}, true, 'runner');
   await assert.rejects(interruptLane(f.shared.engine, id, undefined, 'runner', 'capacity_exhausted'), { code: 'swarm_stale_fence' });
+  await assert.rejects(interruptLane(f.shared.engine, 'nobody-has-this', undefined, 'runner', 'capacity_exhausted'), /requires --capacity, --reason capacity_exhausted and the current --token/);
   for (const [token, reason] of [['bad', 'capacity_exhausted'], [claim.token, 'invalid']] as const) {
     await assert.rejects(interruptLane(f.shared.engine, id, token, 'runner', reason), /current decimal --token/);
   }

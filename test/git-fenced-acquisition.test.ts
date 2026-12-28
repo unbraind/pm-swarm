@@ -26,12 +26,12 @@ function run(f: GitFixture, ...args: string[]) {
 }
 
 /** Compare the whole native document, history and local Git registrations on a refused write. */
-function refusesFence(f: GitFixture, id: string, args: string[]) {
+function refusesFence(f: GitFixture, id: string, args: string[], refusal = /swarm_stale_fence/) {
   const before = peerBytes(f.pmRoot, id);
   const resources = snapshotGitResources(f.repo);
   const result = swarmCli(f, args);
   assert.equal(result.status, 2, result.stdout + result.stderr);
-  assert.match(result.stdout + result.stderr, /swarm_stale_fence/);
+  assert.match(result.stdout + result.stderr, refusal);
   assert.deepEqual(peerBytes(f.pmRoot, id), before);
   assert.deepEqual(snapshotGitResources(f.repo), resources);
 }
@@ -103,7 +103,11 @@ test('Git acquisition preference follows flags, settings and the public boolean 
   assert.equal((await f.client.get(legacy)).item.swarm_token, undefined);
   const miss = swarmCli(f, ['interrupt', legacy, '--reason', 'capacity_exhausted', '--capacity', 'runner']);
   assert.equal(miss.status, 2);
-  assert.match(miss.stdout + miss.stderr, /swarm_input_invalid/);
+  // pm refuses the call before the package runs, because the command declares --token as needed.
+  assert.match(miss.stdout + miss.stderr, /missing_required_option/);
+  const empty = swarmCli(f, ['interrupt', legacy, '--reason', 'capacity_exhausted', '--capacity', 'runner', '--token', '']);
+  assert.equal(empty.status, 2);
+  assert.match(empty.stdout + empty.stderr, /swarm_input_invalid/);
   const configured = await f.item(['src/configured.ts']);
   const acquired = run(f, 'next');
   assert.equal(acquired.selected, configured);
@@ -174,7 +178,8 @@ test('a Git handoff round trip refuses old or missing fences on owner write comm
     ['interrupt', id, '--reason', 'capacity_exhausted', '--capacity', 'runner'],
     ['close', id, '--note', 'Finished'],
   ]) {
-    refusesFence(f, id, args);
+    // pm refuses an interrupt without its needed --token before the package runs; every other owner write refuses in the package.
+    refusesFence(f, id, args, args[0] === 'interrupt' ? /missing_required_option/ : /swarm_stale_fence/);
     refusesFence(f, id, [...args, '--token', start.token]);
   }
   assert.deepEqual(run(f, 'sync', id, '--apply', '--files', 'src/new.ts', '--token', inbound.token).add, ['src/new.ts']);
