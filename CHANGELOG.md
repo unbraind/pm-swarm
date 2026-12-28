@@ -2,9 +2,17 @@
 
 ## Unreleased
 
+### Fixed
+
+- pm swarm status lists every pair of tasks without linked files ([pm-swarm-status-scale](https://github.com/unbraind/pm-swarm/blob/main/.agents/pm/issues/pm-swarm-status-scale.toon))
+
 ### Other
 
 - Explain every option in the help ([pm-swarm-option-help](https://github.com/unbraind/pm-swarm/blob/main/.agents/pm/tasks/pm-swarm-option-help.toon))
+
+### Dependencies
+
+- Bump the pm-toolchain group with 3 updates ([#185](https://github.com/unbraind/pm-swarm/pull/185))
 
 ## 2026.12.28 - 2026-12-28
 
