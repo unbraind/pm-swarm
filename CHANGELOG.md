@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Other
+
+- Keep README install commands working ([pm-swarm-rgf9](https://github.com/unbraind/pm-swarm/blob/main/.agents/pm/tasks/pm-swarm-rgf9.toon))
+
 ### Dependencies
 
 - Bump the pm-toolchain group with 3 updates ([#188](https://github.com/unbraind/pm-swarm/pull/188))
