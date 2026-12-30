@@ -9,7 +9,9 @@ pm init
 pm package install npm:pm-swarm --project
 ```
 
-For local review, build and pack this checkout, then run `pm package install ./pm-swarm-*.tgz --project` in a scratch pm project containing the tarball.
+For local review, run `npm ci` and `npm pack` in the checkout. Copy the tarball to
+a scratch pm project, set `TARBALL` to its filename, then run
+`pm package install "./$TARBALL" --project`.
 
 | Command | Example | Behavior |
 | --- | --- | --- |
