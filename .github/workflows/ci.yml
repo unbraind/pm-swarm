@@ -105,7 +105,9 @@ jobs:
         run: |
           npm run changelog:check
           npm run pack:dry-run
-          node --test --test-concurrency=2 test/privacy-*.test.ts test/tooling.test.ts test/release-approval.test.ts test/review-close-contracts.test.ts test/review-r5.test.ts test/review-r6.test.ts test/review-r7.test.ts test/review-r11.test.ts test/review-r12.test.ts test/review-r13.test.ts test/mixed-tracker.test.ts
+          node --test --test-concurrency=2 test/privacy-*.test.ts test/tooling.test.ts test/release-approval.test.ts test/review-close-contracts.test.ts test/review-r5.test.ts test/review-r6.test.ts test/review-r7.test.ts test/review-r11.test.ts test/review-r12.test.ts test/review-r13.test.ts test/mixed-tracker.test.ts test/readme-install.test.ts
+          # Runs the README's capacity scripts; the rest of that file is slow and does not read the README.
+          node --test --test-name-pattern='README' test/capacity.test.ts
 
       - name: Engines floor tests
         if: steps.changes.outputs.code == 'true' && matrix.node-version == 22

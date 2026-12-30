@@ -6,19 +6,22 @@ status: closed
 priority: 2
 tags: []
 created_at: "2026-12-30T05:20:32.786Z"
-updated_at: "2026-12-30T06:30:15.555Z"
+updated_at: "2026-12-30T09:59:20.063Z"
 closed_at: "2026-12-30T06:30:06.398Z"
 completed_at: "2026-12-30T06:30:06.398Z"
 author: codex-agent
 resolution: "The install commands name the registry with npm:"
 expected_result: The acceptance criteria hold
 actual_result: The first commands of the README run exactly as written in an empty folder; a test keeps the form of the install lines
-comments[3]{created_at,author,text}:
+comments[4]{created_at,author,text}:
   "2026-12-30T05:20:47.787Z",codex-agent,Check published install routes and replay user shell examples in a clean project. Add a network-free regression for the README install syntax.
   "2026-12-30T05:25:40.740Z",codex-agent,"The released host refused the bare pm-swarm name as a missing local source. The direct, npm and Bun registry routes activated the extension on pm 2026.12.29. The README test failed once against the original README and passed once after the fix, including through pm test. Replaying in a clean project caught an SDK mismatch after switching hosts; keeping the project-local host resolved it. Shared tracker, resource, capacity and Git examples ran with fixture items. Watch was interrupted; landing execution and Plan placeholders require the documented preconditions. Privacy and focused tests passed 7 of 7."
   "2026-12-30T05:52:30.529Z",codex-agent,"The original linked command failed with exit 127 when GNU timeout was absent. The portable Node command passed 1 of 1, and pm test enforced its 30-second limit. The earlier assertion failed 1 of 1 on CRLF Markdown; the current one passed 1 of 1. The source-pack instructions now name one tarball and include checkout dependency installation."
-files[2]{path,scope}:
+  "2026-12-30T09:59:17.255Z",claude-orchestrator,"Review of #189: the documentation job did not run the new README test. It runs it now, and also the README replay in test/capacity.test.ts, which it had missed before. A test in test/ci-routing.test.ts fails when a test that reads the README is not in that job."
+files[4]{path,scope}:
+  .github/workflows/ci.yml,project
   README.md,project
+  test/ci-routing.test.ts,project
   test/readme-install.test.ts,project
 tests[1]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,source_ref}}:
   node --test --test-concurrency=2 test/readme-install.test.ts,project,30,codex-agent,"2026-12-30T05:52:26.746Z",local_mutation,docs/working-first-commands
