@@ -1,7 +1,7 @@
 /** Execute every quick-tier detector against inert records and tracker programs. */
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -37,4 +37,16 @@ test('quick routing excludes only inert tracker formats and gates executable tra
     assert.equal(child.status, 0, child.stderr);
     assert.equal(readFileSync(output, 'utf8').trim(), `code=${code}`, path);
   }
+});
+
+test('the documentation job runs every test that reads the README', () => {
+  const document = parseDocument(readFileSync('.github/workflows/ci.yml', 'utf8'), { uniqueKeys: true, strict: true });
+  const jobs = Object.values(document.toJS().jobs) as { steps: { name?: string; run?: string }[] }[];
+  const step = jobs.flatMap(job => job.steps).find(({ name }) => name === 'Check documentation and tracker changes');
+  const words = step!.run!.split(/\s+/);
+  const readers = readdirSync('test').filter(name => name.endsWith('.test.ts') && /readFile(?:Sync)?\([^;]*README\.md/.test(readFileSync(join('test', name), 'utf8')));
+  assert.ok(readers.includes('readme-install.test.ts'), 'the search must find a known reader');
+  const listed = (name: string) => words.some(word => word === `test/${name}` || (word === 'test/privacy-*.test.ts' && name.startsWith('privacy-')));
+  // This file names README.md only as a changed path and in this search.
+  assert.deepEqual(readers.filter(name => name !== 'ci-routing.test.ts' && !listed(name)), []);
 });

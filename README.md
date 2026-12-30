@@ -2,17 +2,16 @@
 
 Coordinate dozens of agents on one pm tracker, with renewed heartbeats, fenced ownership, dead-agent recovery and context handoff. pm-swarm uses SDK readiness, dependencies and declared file footprints to choose parallel work and show overlaps. Agents can share a plain directory and the same tracker. Git worktree lanes add optional branch isolation and merge prediction when the workspace is a Git worktree. It never pushes.
 
-Install with PM CLI/SDK 2026.10.23 or later (Node 22.18 or later). Git lanes additionally require Git with `merge-tree --write-tree`. Automated GitHub releases require the repository variable `PM_RELEASE_APPROVED=true`. Install the published package:
+Install with PM CLI/SDK 2026.10.23 or later (Node 22.18 or later). Git lanes additionally require Git with `merge-tree --write-tree`. In a new project:
 
 ```sh
-pm install pm-swarm --project
-npm install pm-swarm @unbrained/pm-cli
-bun add pm-swarm @unbrained/pm-cli
-npx pm install pm-swarm --project
-bunx --bun pm install pm-swarm --project
+pm init
+pm package install npm:pm-swarm --project
 ```
 
-For local review, build and pack this checkout, then `pm install ./pm-swarm-2026.10.15.tgz --project` in a scratch pm project, with or without Git. npm and Bun dependencies alone do not activate project extensions; use `pm install` to register it.
+For local review, run `npm ci` and `npm pack` in the checkout. Copy the tarball to
+a scratch pm project, set `TARBALL` to its filename, then run
+`pm package install "./$TARBALL" --project`.
 
 | Command | Example | Behavior |
 | --- | --- | --- |
@@ -179,17 +178,22 @@ For automated releases, the maintainer configures npm trusted publishing for
 The daily workflow and manual dispatch both require this variable and `main`.
 Publishing uses OIDC with provenance; no stored npm token is needed.
 
-Once published, install the package and compatible pm host, then activate the
-extension in an initialized pm project:
+To use a project-local pm host, choose npm or Bun in an initialized pm project.
 
 ```sh
 npm install pm-swarm @unbrained/pm-cli
-npx --no-install pm package install ./node_modules/pm-swarm
+npx --no-install pm package install npm:pm-swarm --project
+```
 
+```sh
 bun add pm-swarm @unbrained/pm-cli
-bunx --bun --no-install pm package install ./node_modules/pm-swarm
+bunx --bun --no-install pm package install npm:pm-swarm --project
+```
 
-pm package install npm:pm-swarm
+Use the same project-local host for the remaining examples.
+
+```sh
+export PATH="$PWD/node_modules/.bin:$PATH"
 pm swarm --help
 ```
 

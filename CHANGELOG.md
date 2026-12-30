@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Other
+
+- Keep README install commands working ([pm-swarm-rgf9](https://github.com/unbraind/pm-swarm/blob/main/.agents/pm/tasks/pm-swarm-rgf9.toon))
+
 ## 2026.12.30 - 2026-12-30
 
 ### Dependencies
