@@ -1,17 +1,56 @@
 # pm-swarm
 
-Coordinate dozens of agents on one pm tracker, with renewed heartbeats, fenced ownership, dead-agent recovery and context handoff. pm-swarm uses SDK readiness, dependencies and declared file footprints to choose parallel work and show overlaps. Agents can share a plain directory and the same tracker. Git worktree lanes add optional branch isolation and merge prediction when the workspace is a Git worktree. It never pushes.
+pm-swarm lets teams of agents share a pm tracker, claim work by dependency and file overlap, and hand off context.
 
-Install with PM CLI/SDK 2026.10.23 or later (Node 22.18 or later). Git lanes additionally require Git with `merge-tree --write-tree`. In a new project:
+Requires PM CLI/SDK 2026.10.23 or later and Node 22.18 or later. The demo also uses jq.
 
-```sh
-pm init
-pm package install npm:pm-swarm --project
+Open a new terminal (Bash or Zsh, on Windows Git Bash or WSL) in a folder outside any pm project and any Git repository, and use it for every shell block.
+
+```bash
+unset PM_PATH PM_AUTHOR
+mkdir pm-swarm-demo && cd pm-swarm-demo &&
+  pm init demo --author agent-a --defaults --agent-guidance skip &&
+  pm package install npm:pm-swarm --project
 ```
 
+To repeat the guide, delete the `pm-swarm-demo` folder, open a new terminal and start again with this block. In your own pm project, run only the install command.
+
+## Share work between two agents
+
+This block creates three demo tasks with declared files. `pm create --json` returns the full `id`, saved here as `parser_id`.
+
+```bash
+parser_id=$(pm create --type Task --id parser --title "Update parser" --priority 1 --file path=src/parser.ts --json | jq -er '.id')
+pm create --type Task --id docs --title "Update guide" --priority 2 --file path=docs/guide.md
+pm create --type Task --id tests --title "Extend fixtures" --priority 3 --file path=test/fixtures.ts --tags skill:typescript
+```
+
+Plan three tasks and claim two. The heartbeat uses the project author, `agent-a`.
+
+```bash
+pm swarm plan
+pm swarm heartbeat
+worker_1_claim=$(pm swarm next --agent worker-1 --json)
+worker_2_claim=$(pm swarm next --agent worker-2 --json)
+pm swarm status
+```
+
+Status shows both workers and their files. Use the `selected` ID and exact `token` from `next` to brief, close or hand off a claim.
+
+```bash
+parser_token=$(jq -er '.token' <<<"$worker_1_claim")
+guide_id=$(jq -er '.selected' <<<"$worker_2_claim")
+guide_token=$(jq -er '.token' <<<"$worker_2_claim")
+pm swarm brief "$parser_id" --agent worker-1 --token "$parser_token"
+pm swarm close "$guide_id" --agent worker-2 --token "$guide_token" --note "Demo guide complete"
+pm swarm handoff "$parser_id" --agent worker-1 --token "$parser_token" --to worker-2 --note "Review parser edge cases"
+pm swarm next --agent worker-2 --json
+```
+
+The last `next` returns the parser, its new token and the handoff note. In your own project, send fenced heartbeats and use `sync --files … --token … --apply` to update linked paths.
+
 For local review, run `npm ci` and `npm pack` in the checkout. Copy the tarball to
-a scratch pm project, set `TARBALL` to its filename, then run
-`pm package install "./$TARBALL" --project`.
+a scratch pm project and install it with `pm package install ./TARBALL_FILENAME --project`.
 
 | Command | Example | Behavior |
 | --- | --- | --- |
@@ -66,7 +105,7 @@ for that invocation. `plan --limit` overrides planning capacity.
 The pinned SDK has no extension settings-section registration API and its
 normalized reader omits extension-owned sections. The package therefore uses
 public SDK file APIs under the audited mutation lock. Native host registration
-is tracked separately in [pm-swarm-native-settings](.agents/pm/issues/pm-swarm-native-settings.toon), blocked on pm-cli#1580; see [verification](docs/settings-and-quality-gates.md).
+is tracked separately in [pm-swarm-native-settings](https://github.com/unbraind/pm-swarm/blob/main/.agents/pm/issues/pm-swarm-native-settings.toon), blocked on pm-cli#1580; see [verification](https://github.com/unbraind/pm-swarm/blob/main/docs/settings-and-quality-gates.md).
 
 All swarm commands register scoped TOON/JSON host rendering. JSON is compact;
 TOON planning omits full read receipts unless `--full` is supplied. Private user-home
@@ -92,7 +131,7 @@ mutation, and configuration removal compares the exact value atomically.
 Cleanup also compares the captured native history length and SDK stream hash
 inside that same lock. Release/claim/restore cycles cannot regain an older
 acquisition by recreating identical item content or tokens. See
-[native-history compare-and-set](docs/native-history-cas.md) and [native close contract](docs/native-close.md) for the recovery
+[native-history compare-and-set](https://github.com/unbraind/pm-swarm/blob/main/docs/native-history-cas.md) and [native close contract](https://github.com/unbraind/pm-swarm/blob/main/docs/native-close.md) for the recovery
 paths, SDK contract and adversarial matrix.
 
 Tracker locations are invocation inputs: absolute and relative `--path`, `PM_PATH`
@@ -149,7 +188,7 @@ entries; inspect native history before reconciling. Unowned native closes and
 legacy transaction markers still return `swarm_close_recovery_unsupported`.
 The intent, progress and native receipts live entirely in registered SDK fields
 and append-only native history. See [ARCHITECTURE](ARCHITECTURE.md) and the
-[native close protocol](docs/native-close.md) for the state machine and limits.
+[native close protocol](https://github.com/unbraind/pm-swarm/blob/main/docs/native-close.md) for the state machine and limits.
 
 Coordination leases keep renewing during validation, while persistent principal
 liveness is announced after a successful write or completion. Use
@@ -159,7 +198,7 @@ checks the owned branch, worktree and configuration, preserving peer changes.
 Cleanup remains active through final receipt admission and heartbeat publication,
 and nested locks release before the tracker pin. Refusal tests cover every registered mutator. Cold SDK reads can still create
 derived caches; see the documented SDK read-effect limit and the
-[per-encoding oracle results and byte-invariance proof](docs/privacy-admission.md).
+[per-encoding oracle results and byte-invariance proof](https://github.com/unbraind/pm-swarm/blob/main/docs/privacy-admission.md).
 
 Mutation payloads pass admission at each SDK write sink,
 including derived Git links, freshly locked settings, peer context and linked
@@ -169,57 +208,21 @@ canonicalization as candidate text. POSIX and Windows normalization resolve dot
 and dot-dot segments with directory-boundary matching. A native SDK transactional
 hook validates each complete proposed item document under its writer lock,
 including preserved fields, links, comments and body. Typed refusals name the
-field to repair. See [privacy admission](docs/privacy-admission.md).
+field to repair. See [privacy admission](https://github.com/unbraind/pm-swarm/blob/main/docs/privacy-admission.md).
 
-## Install and release approval
+## Release approval and local hosts
 
-For automated releases, the maintainer configures npm trusted publishing for
-`release.yml` and sets the repository variable `PM_RELEASE_APPROVED` to `true`.
-The daily workflow and manual dispatch both require this variable and `main`.
-Publishing uses OIDC with provenance; no stored npm token is needed.
+Automated releases use npm trusted publishing with OIDC and provenance. Both the
+daily and manual workflows require `PM_RELEASE_APPROVED=true` on `main` or a release tag.
 
-To use a project-local pm host, choose npm or Bun in an initialized pm project.
+For a project-local host, add `pm-swarm` and `@unbrained/pm-cli` with
+`npm install` or `bun add`. Activate the package with the install command above
+using `npx --no-install pm` or `bunx --bun --no-install pm` in your project. Use
+that same host for subsequent commands. pm-swarm also exports an SDK.
 
-```sh
-npm install pm-swarm @unbrained/pm-cli
-npx --no-install pm package install npm:pm-swarm --project
-```
+## Shared-tracker behavior
 
-```sh
-bun add pm-swarm @unbrained/pm-cli
-bunx --bun --no-install pm package install npm:pm-swarm --project
-```
-
-Use the same project-local host for the remaining examples.
-
-```sh
-export PATH="$PWD/node_modules/.bin:$PATH"
-pm swarm --help
-```
-
-The package exports its SDK through `main` and `types` and registers commands
-with pm. It has no standalone `bin`: use `npx pm` or `bunx --bun pm` through
-the installed host. npm/Bun dependency installation alone does not activate it.
-
-## Without git
-
-Resource deadlock detection and request declarations, Plan progress reads and witness declarations, plus resource status, reservation, renewal, publication and release work in plain trackers and never invoke Git, including when Git is absent from PATH. Git worktree planning and branch landing require Git. See the resource example below for an independent resource loop alongside item claims.
-
-The primary agent loop is `next` → heartbeat while working → `sync --files --token` → `close --token`. Run `pm init` in a plain directory and install the extension there. Mode is detected once per invocation; non-Git workspaces return `mode: shared-tracker`. `settings` works without repository detection. The tracker commands do not start Git in this mode, including when Git is absent from PATH.
-
-```sh
-pm swarm plan
-pm swarm next --agent worker --dry-run
-pm swarm next --agent worker --json
-# Retain selected and token from this response. The token below is illustrative.
-pm swarm heartbeat task-id --agent worker --token 1
-# Edit and test in the shared workspace.
-pm swarm sync task-id --agent worker --token 1 --files src/a.ts,test/a.test.ts --apply
-pm swarm status --watch --interval 2
-pm swarm close task-id --agent worker --token 1 --note "Tests pass"
-pm swarm reap --agent worker --dry-run
-pm swarm reap --agent worker
-```
+Tracker, resource and Plan progress commands work without Git in `shared-tracker` mode. Git lanes and landing require a repository.
 
 Shared lanes are all items with a nonblank assignee, including items with SDK claims made inside or outside swarm, except items tagged `swarm-resource` or `swarm-capacity`. Assigned-only items also block overlapping selection. `start` records fenced ownership and the linked footprint through the SDK, without branch or base fields. Selection and shared writes enter an ordered request queue and hold a tracker-local operation pin, with a 30-second lease renewed every five seconds during long mutations. Expiry refuses a resumed writer before its next SDK mutation. The pin is never stolen from a live process during an awaited SDK write; a killed process releases it through the next caller's recovery check. Contention retries use jittered backoff, bounded at five minutes, and exhausted contention fails explicitly. A hung but live process blocks other mutations until it finishes or is terminated.
 
@@ -227,7 +230,7 @@ Each shared claim persists a monotonically increasing decimal `swarm_token` and 
 
 `status` lists nonterminal assigned items with their agent, linked files, claim timestamp and age in seconds. Assignments without valid claim provenance have null age. `overlaps` holds the pairs whose linked files overlap. `unknown_footprints` names each lane without linked files once, because such a lane can overlap every other one; link its files to include it in the comparison. A one-line note explains that Git ahead/behind and merge predictions are unavailable. Watch adds `overlap_detected`, `overlap_changed` and `overlap_resolved` events. Age advancing alone emits no change.
 
-`sync` requires `--files a,b` without Git. Paths must be relative to the project; `--apply` links them through the SDK and `--dry-run` always previews. `reap` releases terminal claims belonging to the invoking principal; it reports foreign terminal claims with guidance to use their `--agent` principal. Active claims are preserved. `land` exits 2 and explains that it merges Git branches; shared-tracker work already lives on the shared tracker. The dedicated `npm run test:scale` proof installs the built package into one non-Git tracker and runs 50 real process agents through next/heartbeat/sync/close loops, kills 13 of 50 mid-run, reclaims their items and checks every write plus full strict health. Git is absent from PATH. See [fenced lease verification](docs/fenced-leases-verification.md) for measured timings. Hosted Postgres/MCP coordination is not certified by that local-process test.
+`sync` requires `--files a,b` without Git. Paths must be relative to the project; `--apply` links them through the SDK and `--dry-run` always previews. `reap` releases terminal claims belonging to the invoking principal; it reports foreign terminal claims with guidance to use their `--agent` principal. Active claims are preserved. `land` exits 2 and explains that it merges Git branches; shared-tracker work already lives on the shared tracker. The dedicated `npm run test:scale` proof installs the built package into one non-Git tracker and runs 50 real process agents through next/heartbeat/sync/close loops, kills 13 of 50 mid-run, reclaims their items and checks every write plus full strict health. Git is absent from PATH. See [fenced lease verification](https://github.com/unbraind/pm-swarm/blob/main/docs/fenced-leases-verification.md) for measured timings. Hosted Postgres/MCP coordination is not certified by that local-process test.
 
 ## Exclusive resources
 
@@ -240,15 +243,16 @@ work claims and resource reservations remain independent; acquire the resource
 before using it and release it in cleanup. Acquisition is exclusive even for the
 same principal; use renew to extend a reservation you already hold.
 
-```sh
-pm create --type Task --id test-db --title "Integration test database" --tags swarm-resource
-# Use the actual resource ID returned by create, including its project prefix.
-pm swarm resource project-test-db --action reserve --agent worker --ttl 300 --json
-# Retain the returned token string; this example assumes generation 1.
-pm swarm resource project-test-db --action renew --agent worker --token 1 --ttl 600
-pm swarm resource project-test-db --action publish --agent worker --token 1 --note "Integration checks passed"
-pm swarm resource project-test-db --action release --agent worker --token 1
-pm swarm resource project-test-db
+This block simulates reserving a test database in the demo tracker.
+
+```bash
+resource_id=$(pm create --type Task --id test-db --title "Integration test database" --tags swarm-resource --json | jq -er '.id')
+reservation=$(pm swarm resource "$resource_id" --action reserve --ttl 300 --json)
+resource_token=$(jq -er '.token' <<<"$reservation")
+pm swarm resource "$resource_id" --action renew --token "$resource_token" --ttl 600
+pm swarm resource "$resource_id" --action publish --token "$resource_token" --note "Demo integration checks complete"
+pm swarm resource "$resource_id" --action release --token "$resource_token"
+pm swarm resource "$resource_id"
 ```
 
 TTL defaults to 300 seconds and accepts integers from 1 through 86400. Renew
@@ -282,7 +286,7 @@ all cooperating agents must use this resource API. Tokens guard publication to
 the tracker, not arbitrary external database/deployment writes: those sinks must
 also validate fencing if they allow delayed writes after resource expiry.
 
-For the typed SDK example, see [resource reservations](docs/resource-reservations.md).
+For the typed SDK example, see [resource reservations](https://github.com/unbraind/pm-swarm/blob/main/docs/resource-reservations.md).
 
 ## Windowed capacity
 
@@ -291,33 +295,25 @@ runners. A capacity is a native tracker item. Operators supply measurements
 with a public source label. Each accepted observation adds a native history
 revision. These commands work in Git worktrees and plain trackers.
 
-### Worked example
+This block replays four Codex samples in a current demo window. For live
+observations, use ISO timestamps with `Z` or a UTC offset, or omit `--at` for now.
 
-Replay the Codex readings of 44%, 49%, 55% and 58% at 10:15 and 18:54 UTC
-on November 24, 2026, and at 00:25 and 10:24 UTC on November 25. The
-seven-day window resets on November 27 at 22:20 UTC. The commands shift those
-timestamps together so the replay can run in a scratch tracker. For live
-observations, supply ISO timestamps with `Z` or an explicit UTC offset.
-Calendar fields must describe a real local date and time. Omit `--at` to record
-the current time.
-
-```sh
-example_time=$(node -p 'Date.now()')
-stamp() {
-  node -p 'new Date(Number(process.argv[1]) + Number(process.argv[2]) * 60000).toISOString()' -- "$example_time" "$1"
-}
+```bash
+read -r reset_at first_at second_at third_at last_at <<EOF
+$(node -p 'const now = Date.now(); [3596, -1449, -930, -599, 0].map(m => new Date(now + m * 60_000).toISOString()).join(" ")')
+EOF
 pm swarm capacity codex --action declare --limit 100 --unit percent \
-  --window 7d --resets-at "$(stamp 3596)"
+  --window 7d --resets-at "$reset_at"
 pm swarm capacity codex --action policy \
   --band 'forecast<88=3' --band 'forecast<95=2' --band 'forecast<98=1' --else 0 --forecast max
-pm swarm capacity codex --action observe --used 44 --source codexbar --at "$(stamp -1449)"
-pm swarm capacity codex --action observe --used 49 --source codexbar --at "$(stamp -930)"
-pm swarm capacity codex --action observe --used 55 --source codexbar --at "$(stamp -599)"
-pm swarm capacity codex --action observe --used 58 --source codexbar --at "$(stamp 0)"
+pm swarm capacity codex --action observe --used 44 --source codexbar --at "$first_at"
+pm swarm capacity codex --action observe --used 49 --source codexbar --at "$second_at"
+pm swarm capacity codex --action observe --used 55 --source codexbar --at "$third_at"
+pm swarm capacity codex --action observe --used 58 --source codexbar --at "$last_at"
 pm swarm capacity codex --json
 ```
 
-At 10:24 UTC, 64.33% of the weekly window has elapsed. The last two readings
+At the last reading, 64.33% of the weekly window has elapsed. The last two readings
 rose by three percentage points in 9h 59m. Extending that rate to reset gives
 `forecast_recent` of **76.01%**. Dividing 58% used by the elapsed share at
 the latest observation gives `forecast_window` of **90.17%**. The default
@@ -342,9 +338,12 @@ observations and a policy that admits zero lanes. Set the policy again
 before admitting work. Removing the native capacity tag releases the name.
 A later declaration creates its own record and leaves the untagged item alone.
 
-```sh
+To route work across capacities, start with two ready tasks. Replace `task-id`
+with the ID of the task that `next` leaves unclaimed. `$reset_at` uses the sample window.
+
+```text
 pm swarm capacity ollama --action declare --limit 100 --unit percent \
-  --window 7d --resets-at "$(stamp 3596)"
+  --window 7d --resets-at "$reset_at"
 pm swarm capacity ollama --action policy --else 1
 pm swarm next --agent worker --capacity codex,ollama --json
 pm swarm start task-id --agent worker --capacity codex --strict --json
@@ -373,7 +372,10 @@ keeps that binding. Pass the item ID and token from the claim response.
 Use a single bound capacity name with `interrupt --capacity`. Next, start,
 schedule, and continuation transfers accept retry lists.
 
-```sh
+Substitute the real item ID and current token below. The receiver uses the
+new token returned by the transfer.
+
+```text
 pm swarm interrupt task-id --agent worker --token 1 \
   --reason capacity_exhausted --capacity codex
 pm swarm brief task-id --agent worker --token 1 --continuation \
@@ -406,12 +408,6 @@ budget by default.
 Use `brief` after a shared-tracker `next`, `schedule`, or `start`. Pass the assigned
 item ID and the exact decimal token from the claim receipt. A dispatcher can
 retain the selection diagnostics and send the worker just the brief.
-
-```sh
-pm swarm next --agent parser-worker --json
-# Use the selected item ID and token from the previous response.
-pm swarm brief parser-task --agent parser-worker --token 1 --token-budget 512 --json
-```
 
 The brief reads the current SDK item and requires its current owner and token.
 A brief reflects one observed snapshot and does not renew liveness. Keep using
@@ -483,7 +479,9 @@ An older host refuses with `swarm_sdk_mismatch` before any claim moves.
 It treats item text and linked commands as untrusted data and measures each
 digest against `--token-budget` (1 through 8192, default 1600) in JSON and TOON.
 
-```sh
+With a stale claim in your tracker, inspect the first recovered assignment:
+
+```text
 pm swarm reclaim --stale-after 120 --to receiver --resume-digest --token-budget 1600 --json |
   jq '.recovered[0].resume_digest | {id, agent, token, acceptance_criteria: .context.acceptance_criteria, tests: .context.tests, omitted: .omission_receipt.omitted_field_groups}'
 ```
@@ -515,19 +513,23 @@ Shared `sync --apply`, `handoff` and `close` consume fencing tokens. Git `sync -
 
 ## Optional Git worktree lanes
 
-Inside a Git worktree, existing lane behavior is retained. Use `next` → work and commit in the printed worktree → `sync --apply` → `status` → `land`. Git-specific settings and flags control this optional isolation layer.
+In an existing Git repository with `merge-tree --write-tree`, use `next`, work
+and commit in the printed worktree, then sync and inspect the lane. Substitute
+your parent and task IDs. In CI, leave off `--execute` to inspect predictions.
 
-```sh
+```text
 pm swarm next --agent worker --parent project-id
 pm swarm sync task-id --agent worker --apply
-pm swarm status --watch --interval 2
+pm swarm status
 pm swarm land --json
 pm swarm land --execute
 ```
 
 Pass `--git-fence` to `next` or `start` to publish a decimal token with the Git lane fields. Fresh Git lanes default to unfenced. Set `swarm.git_fence` with `pm swarm settings --git-fence --apply` to opt in for the workspace. An explicit `--git-fence` or `--no-git-fence` overrides that setting. Capacity-bound lanes still receive tokens. An item that already carries a generation advances it when another agent takes it; without the option, its current holder keeps the token and handoff context it received. The SDK uses `git_fence` in the `Swarm.start` overrides and the fifth `Swarm.next` argument.
 
-```sh
+For example, substitute a ready task ID for `swarm-test-parser-task`:
+
+```text
 pm swarm start swarm-test-parser-task --agent worker --git-fence --json | jq -c '{id,branch,token}'
 ```
 
@@ -563,30 +565,19 @@ Reaping requires the item to have a closed or canceled status, or an SDK termina
 
 Successful commands exit 0. An unlandable set exits 1. Invalid input, ownership refusal, failed Git operations, or failed linked tests use the host's expected-error exit (normally 2). Host rendering supports TOON by default and `--json`. Plans always certify complete SDK reads and fail closed. Default output omits `complete_list` and `read_output`; use `pm swarm plan --full` or `pm swarm plan --json` to retain those receipts and their token estimate. Status and land also accept `--full` for detailed output.
 
-For CI, install dependencies and register the extension, then inspect predictions without executing merges:
-
-```sh
-pm swarm plan
-pm swarm plan --full
-pm swarm status
-pm swarm status --full
-pm swarm land --json
-```
-
-`status` reports conflicts without failing the process; `land` supplies the conflict exit gate. For package development, run `npm run release:check` and `bun run release:check` with isolated HOME and Git configuration. CI verifies tracker health, commit identity, TypeScript, lint, duplication, docstrings, four 100% coverage dimensions, production audit, package allowlist, generated changelog, release attestation and packed npm/native Bun consumers. Packed acceptance also installs the tarball into a non-Git tracker and runs the shared loop. Git acceptance extracts `npm pack`, installs the directory with `pm install <dir> --project` into fresh Git repositories and trackers, and checks real host commands through Node, npx, Bun and bunx, including TOON/JSON watch shutdown. A built artifact import check rejects dependencies outside Node built-ins and the pm SDK. Release has only a manual trigger plus an approval variable; scheduled publication stays disabled.
+`status` reports conflicts without failing the process; `land` supplies the conflict exit gate. For package development, run `npm run release:check` and `bun run release:check` with isolated HOME and Git configuration. CI verifies tracker health, commit identity, TypeScript, lint, duplication, docstrings, four 100% coverage dimensions, production audit, package allowlist, generated changelog, release attestation and packed npm/native Bun consumers. Packed acceptance also installs the tarball into a non-Git tracker and runs the shared loop. Git acceptance extracts `npm pack`, installs the directory with `pm install <dir> --project` into fresh Git repositories and trackers, and checks real host commands through Node, npx, Bun and bunx, including TOON/JSON watch shutdown. A built artifact import check rejects dependencies outside Node built-ins and the pm SDK.
 
 ## Shared plan progress witnesses
 
 `pm swarm progress PLAN_ID` aggregates each core Plan step's owner and declared
-production evidence into one content revision. It works on one shared tracker,
-including a plain directory with no Git executable. It does not land branches,
-execute linked evidence, or create another task tracker. Requires PM CLI/SDK
-2026.10.23 or newer for concurrent mutation lease fencing and writer deadlines.
+production evidence into one revision. It works in plain trackers and leaves
+branches and linked tests alone.
 
 Configure the accepting principal once through the tracker's audited settings
-operation. Acceptance commands cannot appoint their own orchestrator:
+operation. Acceptance commands cannot appoint their own orchestrator. Substitute
+your Plan ID for `delivery-plan` and use the returned revision for the next page.
 
-```sh
+```text
 pm swarm settings --progress-orchestrator coordinator --apply
 pm swarm progress delivery-plan --json
 pm swarm progress delivery-plan --offset 20 --limit 20 --revision REVISION
@@ -595,8 +586,8 @@ pm swarm progress delivery-plan --offset 20 --limit 20 --revision REVISION
 `swarm.progress_orchestrator` is the authority for both reads and writes. Without
 it, accepted counts remain zero and acceptance is refused. `--orchestrator` is
 an optional assertion that must match this setting; it never selects authority.
-`--agent` must match the SDK-recorded mutation author from `PM_AUTHOR`, the global
-SDK author option, or the configured SDK default. A disagreement produces a
+`--agent` must match the SDK-recorded mutation author, resolved from the global
+`--author` option, `PM_AUTHOR` or the project default. A disagreement produces a
 `progress_role` refusal with a remedy before any witness is written.
 
 The default TOON and JSON projections include exact counts, up to 20 compact
@@ -643,17 +634,20 @@ configured-authority edit racing a witness append leaves an old-revision
 witness that the new view excludes. Provider failures propagate without a
 filesystem fallback.
 
-```sh
+With `coordinator` configured above, take the Plan and step IDs from the core
+Plan receipts and take the revision from `pm swarm progress`.
+
+```text
 pm plan create --title 'Parallel delivery' --step 'Implement parser' --step 'Document API'
 pm plan update-step PLAN_ID STEP_ID --step-owner worker
 pm plan complete-step PLAN_ID STEP_ID --step-evidence 'Parser regression passed'
 pm swarm progress PLAN_ID --json
 # Copy the returned revision; the first declaration below is only a preview.
-PM_AUTHOR=reviewer pm swarm progress PLAN_ID --agent reviewer --stage reviewed \
+pm --author reviewer swarm progress PLAN_ID --agent reviewer --stage reviewed \
   --step STEP_ID --revision REVISION --evidence 'Inspected parser and regression'
-PM_AUTHOR=reviewer pm swarm progress PLAN_ID --agent reviewer --stage reviewed \
+pm --author reviewer swarm progress PLAN_ID --agent reviewer --stage reviewed \
   --step STEP_ID --revision REVISION --evidence 'Inspected parser and regression' --apply
-PM_AUTHOR=coordinator pm swarm progress PLAN_ID --agent coordinator \
+pm --author coordinator swarm progress PLAN_ID --agent coordinator \
   --stage accepted --step STEP_ID --revision REVISION \
   --evidence 'Review and criterion verified' --apply
 pm swarm progress PLAN_ID --json
@@ -697,14 +691,14 @@ fields. Cost is a nonnegative integer up to 1000000, default 1; it is zero when
 there is no preferred agent or the caller matches that agent. It is a ranking
 unit, not a measured duration or a model's inferred ability.
 
-```sh
-pm create --type Task --title 'Extend parser' --tags skill:typescript \
-  --file path=src/parser.ts --field swarm_preferred_agent=parser-worker \
-  --field swarm_handoff_cost=5
-pm swarm schedule --agent parser-worker --skills typescript,testing --dry-run
-pm swarm schedule --agent parser-worker --skills typescript,testing --json
-# Retain selected and token, then use the existing heartbeat/sync/close loop.
+Preview scheduling the demo's remaining task, which requires `typescript`.
+
+```bash
+pm swarm schedule --agent worker-1 --skills typescript,testing --dry-run
 ```
+
+To claim the selected item, omit `--dry-run` and retain `selected` and `token`
+for the heartbeat, sync and close loop.
 
 Below `--max-wait` (default 86400 seconds, range 1–31536000), selection orders by
 priority, lower handoff cost, oldest creation timestamp, then ID. At the threshold,
@@ -769,7 +763,7 @@ publishing hold. Maintainers run the prepublish checks and authenticate with npm
 for local publication. The first local publish uses `--provenance=false`; daily
 GitHub OIDC releases keep provenance enabled.
 
-See [portable receipts and generation-owned recovery](docs/receipt-and-generation-verification.md)
+See [portable receipts and generation-owned recovery](https://github.com/unbraind/pm-swarm/blob/main/docs/receipt-and-generation-verification.md)
 for compatibility fixtures, interleaving matrices and native lock evidence.
 
 ## Resource deadlock witnesses
@@ -780,4 +774,4 @@ Detection is read-only. Inspect an anchor with `pm swarm deadlocks <resource>`,
 then preview `--action request --token <token> --resources <ids> --revision <revision>`;
 add `--apply` to record intent. `--clear` withdraws intent without releasing the
 reservation. Expired or superseded generations never participate. See the
-[complete example and concurrency contract](docs/resource-deadlocks.md).
+[complete example and concurrency contract](https://github.com/unbraind/pm-swarm/blob/main/docs/resource-deadlocks.md).

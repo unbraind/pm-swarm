@@ -1,0 +1,24 @@
+id: pm-swarm-readme-walk
+title: Make the pm-swarm README work from top to bottom
+description: "Replay the published guide in a clean project. Carry real item IDs and claim tokens through a two-worker shared-tracker example, and verify author resolution and the packed README."
+type: Task
+status: open
+priority: 2
+tags: []
+created_at: "2026-12-31T18:09:45.507Z"
+updated_at: "2026-12-31T18:19:39.050Z"
+author: codex-agent
+comments[3]{created_at,author,text}:
+  "2026-12-31T18:10:01.272Z",codex-agent,"Preserve the unpinned install from the previous guide. Build one non-Git walkthrough around actual create IDs and next receipts, and check advanced command preconditions and native author precedence."
+  "2026-12-31T18:14:25.395Z",codex-agent,"The published walkthrough reports missing task-id for heartbeat and sync, then hangs at the foreground watch. The edited text completed all eight blocks against the published package. Inspected output confirms three planned tasks, two active workers, guide closure, parser handoff with a new token, resource release, a two-lane capacity estimate, and a dry-run selection of the remaining task. CLI probes confirmed the project default, environment and explicit agent/author overrides, plus a fenced Codex claim with no configured default."
+  "2026-12-31T18:19:32.858Z",codex-agent,"The final README passed all eight shell blocks against the published package and the locally packed archive. Both linked commands passed through pm test: 18 tests for install and capacity, and eight other README readers. In a disposable copy, the previous README failed the new one-install assertion (0/1) and the edited README passed (1/1). A tracker with neither a default author nor a detected harness accepted heartbeat, next and close. Standard check, lint, docstring and duplication gates passed. The additional unused-name checks report existing diagnostics in files identical to main (one for source and 16 for the test project). The PR is ready for CI and review."
+files[3]{path,scope}:
+  README.md,project
+  test/capacity.test.ts,project
+  test/readme-install.test.ts,project
+tests[2]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,source_ref}}:
+  node --test --test-concurrency=2 test/readme-install.test.ts test/capacity.test.ts,project,600,codex-agent,"2026-12-31T18:15:22.652Z",local_mutation,docs/readme-walk
+  node --test --test-concurrency=2 --test-name-pattern='README|documented|recovery.guides|publishing.documentation' test/ci-routing.test.ts test/mixed-tracker.test.ts test/release-approval.test.ts test/review-close-contracts.test.ts test/review-r5.test.ts test/review-r7.test.ts test/review-r11.test.ts test/review-r12.test.ts,project,300,codex-agent,"2026-12-31T18:16:08.174Z",local_mutation,docs/readme-walk
+docs[1]{path,scope}:
+  README.md,project
+body: ""
