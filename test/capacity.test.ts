@@ -380,8 +380,10 @@ test('host help and the README replay agree with the real non-Git CLI', async t 
   const task = await f.item(['src/task.ts'], 3, 'task-id');
   const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
   const section = readme.split('## Windowed capacity')[1].split('## Budgeted assignment briefs')[0];
-  const blocks = Array.from(section.matchAll(/```sh\n([\s\S]+?)\n```/g), match => match[1]);
-  assert.equal(blocks.length, 3, 'README must include the replay, claim, and transfer scripts');
+  const examples = Array.from(section.matchAll(/^```(bash|text)\n([\s\S]+?)\n```/gm));
+  assert.deepEqual(examples.map(match => match[1]), ['bash', 'text', 'text'],
+    'Only the capacity replay runs without fixture items');
+  const blocks = examples.map(match => match[2]);
   const script = 'pm() { "$SWARM_TEST_NODE" "$SWARM_TEST_HOST" "$@"; }\n' + blocks.join('\n');
   const result = await runProcess('/bin/sh', ['-ec', script], f.repo, { ...f.env, SWARM_TEST_NODE: process.execPath, SWARM_TEST_HOST: f.host });
   assert.equal(result.code, 0, result.stderr + result.stdout);

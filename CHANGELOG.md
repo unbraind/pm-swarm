@@ -6,6 +6,10 @@
 
 - The daily issue sync fails with the pinned pm-github ([pm-swarm-sync-pin-2026-12-31](https://github.com/unbraind/pm-swarm/blob/main/.agents/pm/issues/pm-swarm-sync-pin-2026-12-31.toon))
 
+### Other
+
+- Make the pm-swarm README work from top to bottom ([pm-swarm-readme-walk](https://github.com/unbraind/pm-swarm/blob/main/.agents/pm/tasks/pm-swarm-readme-walk.toon))
+
 ### Dependencies
 
 - Bump minimatch from 11.0.12 to 11.0.31 ([#193](https://github.com/unbraind/pm-swarm/pull/193))
