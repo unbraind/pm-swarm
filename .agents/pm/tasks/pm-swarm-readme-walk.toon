@@ -2,12 +2,17 @@ id: pm-swarm-readme-walk
 title: Make the pm-swarm README work from top to bottom
 description: "Replay the published guide in a clean project. Carry real item IDs and claim tokens through a two-worker shared-tracker example, and verify author resolution and the packed README."
 type: Task
-status: open
+status: closed
 priority: 2
 tags: []
 created_at: "2026-12-31T18:09:45.507Z"
-updated_at: "2026-12-31T18:19:39.050Z"
+updated_at: "2026-12-31T18:23:33.804Z"
+closed_at: "2026-12-31T18:23:33.768Z"
+completed_at: "2026-12-31T18:23:33.768Z"
 author: codex-agent
+resolution: One example from the plan to the handoff with ids and tokens that pm printed; Git lanes and long-running commands are text.
+expected_result: A new user sees two agents share one tracker without a conflict.
+actual_result: "Walk with the published package and without an author in the shell: 0 failures, last block 8. The second worker gets the parser with a new token and the note."
 comments[3]{created_at,author,text}:
   "2026-12-31T18:10:01.272Z",codex-agent,"Preserve the unpinned install from the previous guide. Build one non-Git walkthrough around actual create IDs and next receipts, and check advanced command preconditions and native author precedence."
   "2026-12-31T18:14:25.395Z",codex-agent,"The published walkthrough reports missing task-id for heartbeat and sync, then hangs at the foreground watch. The edited text completed all eight blocks against the published package. Inspected output confirms three planned tasks, two active workers, guide closure, parser handoff with a new token, resource release, a two-lane capacity estimate, and a dry-run selection of the remaining task. CLI probes confirmed the project default, environment and explicit agent/author overrides, plus a fenced Codex claim with no configured default."
@@ -21,4 +26,5 @@ tests[2]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,
   node --test --test-concurrency=2 --test-name-pattern='README|documented|recovery.guides|publishing.documentation' test/ci-routing.test.ts test/mixed-tracker.test.ts test/release-approval.test.ts test/review-close-contracts.test.ts test/review-r5.test.ts test/review-r7.test.ts test/review-r11.test.ts test/review-r12.test.ts,project,300,codex-agent,"2026-12-31T18:16:08.174Z",local_mutation,docs/readme-walk
 docs[1]{path,scope}:
   README.md,project
+close_reason: "Every shell block of the README runs in a fresh demo project; two workers plan, claim, close and hand off real items."
 body: ""
