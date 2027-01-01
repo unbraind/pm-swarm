@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2027.1.1 - 2027-01-01
 
 ### Fixed
 
@@ -12,6 +12,8 @@
 
 ### Dependencies
 
+- Bump unbraind/pm-ops/.github/workflows/daily-release.yml ([#195](https://github.com/unbraind/pm-swarm/pull/195))
+- Bump jscpd ([#196](https://github.com/unbraind/pm-swarm/pull/196))
 - Bump minimatch from 11.0.12 to 11.0.31 ([#193](https://github.com/unbraind/pm-swarm/pull/193))
 
 ## 2026.12.31 - 2026-12-31
