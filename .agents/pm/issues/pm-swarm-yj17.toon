@@ -1,0 +1,23 @@
+id: pm-swarm-yj17
+title: Avoid repeated privacy scans of swarm plan receipts
+description: "Measure the README plan command on a disposable large tracker, isolate package work, and preserve readiness, ownership and output."
+type: Issue
+status: in_progress
+priority: 2
+tags: []
+created_at: "2027-01-01T18:21:42.705Z"
+updated_at: "2027-01-01T18:31:17.207Z"
+author: codex-agent
+acceptance_criteria: "Keep existing readiness, output and privacy refusals on fixed-clock large and small trackers. Verify one dispatch check and one rendering check for each linked path through the real SDK harness. Record both output budget outcomes."
+comments[3]{created_at,author,text}:
+  "2027-01-01T18:21:49.326Z",codex-agent,"Warm and profile the packed plan command with both output budgets. Preserve complete-corpus readiness, close-intent safeguards and the existing plan receipts."
+  "2027-01-01T18:24:02.290Z",codex-agent,"The warm CPU profile spends about four sampled seconds walking the same plan receipt at dispatch admission, command return, renderer selection and rendering. Partitioning accounts for about half a sampled second. Keep command admission and the renderer privacy check. Skip repeated walks where the selected renderer still validates the exact output. The host rejects universal output controls for this command today."
+  "2027-01-01T18:31:15.397Z",codex-agent,"The warm profile removed the repeated command and renderer-selection scans. The 40-path SDK regression fails main at 80 versus 40 checks before rendering and passes with both validation boundaries intact. All 30 linked tests and package gates passed. Five packed invocations produce identical bytes and statuses on both trackers. The large default repeat took 6.56 seconds, compared with 8.44 seconds on main, and universal unbounded still refuses it with exit 2."
+files[2]{path,scope}:
+  src/commands.ts,project
+  test/commands.test.ts,project
+tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+  npm run build && node --test --experimental-test-coverage --test-coverage-include=src/commands.ts test/commands.test.ts test/privacy-routes.test.ts test/receipt-projection.test.ts,project,codex-agent,"2027-01-01T18:26:06.358Z",local_mutation,fix/large-trackers
+docs[1]{path,scope}:
+  docs/privacy-admission.md,project
+body: ""
