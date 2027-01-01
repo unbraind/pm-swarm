@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, posix } from 'node:path';
 import { isPmCliExpectedError } from '@unbrained/pm-cli/sdk';
 import { createExtensionTestHarness } from '@unbrained/pm-cli/sdk/testing';
 import type { CommandHandlerContext, ExtensionApi } from '@unbrained/pm-cli/sdk/authoring';
@@ -104,6 +104,31 @@ test('plan hides certified read receipts by default and retains them for full an
     assert.equal(full.complete_list.item_count, 13); assert.ok(full.read_output);
   }
   await ext.runCommand({ command: 'swarm status', pmRoot: f.pmRoot, options: { full: true } });
+});
+
+test('plan checks each linked path once at command return and once at rendering', async t => {
+  const f = await fixture(t);
+  for (let index = 0; index < 40; index++) await f.item([`src/wave-evidence-${index}.ts`]);
+  const host = await createExtensionTestHarness(extension, { name: 'pm-swarm', capabilities: ['commands', 'schema', 'renderers', 'hooks'] });
+  const normalize = t.mock.method(posix, 'normalize');
+  /** Count privacy normalization of fixture path suffixes, excluding readiness and footprint construction. */
+  const checks = () => normalize.mock.calls.filter(({ arguments: [path] }) => /^\/wave-evidence-\d+\.ts$/.test(path)).length;
+  const { result } = await host.runCommand({ command: 'swarm plan', pmRoot: f.pmRoot });
+  assert.ok(typeof result === 'object' && result !== null);
+  assert.equal(checks(), 40);
+  const rendered = await host.runRendererOverride({ command: 'swarm plan', format: 'json', result });
+  assert.equal(rendered.overridden, true);
+  assert.equal(checks(), 80);
+  const plain = await host.runRendererOverride({ command: 'swarm plan', format: 'json', result: { note: 'Ordinary note' } });
+  assert.equal(plain.overridden, false);
+
+  const note = ['', 'home', 'example', 'project'].join('/');
+  for (const payload of [{ ...result, note }, { note }]) {
+    const refused = await host.runRendererOverride({ command: 'swarm plan', format: 'toon', result: payload });
+    assert.equal(refused.overridden, true);
+    assert.match(refused.rendered!, /swarm_private_path/);
+    assert.equal(refused.rendered!.includes(note), false);
+  }
 });
 
 test('fixture mutation guards refuse a nested directory resolving to its parent repository', async t => {

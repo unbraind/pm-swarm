@@ -176,9 +176,7 @@ export async function runCommand(command: string, ctx: CommandHandlerContext): P
     ctx = { ...ctx, args: [...ctx.args], options: { ...ctx.options, ...(Array.isArray(ctx.options.band) ? { band: [...ctx.options.band] } : {}) }, global: { ...ctx.global } };
     validateCommandInputs(command, ctx);
     const selector = ctx.global.path === undefined && process.env.PM_PATH === undefined ? undefined : relative(process.cwd(), ctx.pm_root) || '.';
-    const result = await withCapacityTracker(selector, () => dispatch(command, ctx));
-    assertReceiptSafe(result);
-    return result;
+    return await withCapacityTracker(selector, () => dispatch(command, ctx));
   } catch (error) {
     try {
       assertPrivatePathSafe(String(error));
@@ -376,8 +374,13 @@ export function register(api: ExtensionApi): void {
   }, {
     commands: swarmCommandNames.map(name => `swarm ${name}`),
     resultDiscriminator: result => {
-      try { assertReceiptSafe(result); } catch { return true; }
-      return typeof result === 'object' && result !== null && !Array.isArray(result) && Object.keys(result).some(key => ['id', 'swarm', 'mode', 'suggested_start_set', 'lanes', 'selected', 'order', 'removed', 'dry_run', 'resource', 'capacity', 'cycles', 'revision', 'branch', 'heartbeat', 'swarm_watch_complete'].includes(key)) && (!('swarm_watch_complete' in result) || result.swarm_watch_complete === true);
+      try {
+        // The selected renderer checks the exact result before encoding it.
+        if (typeof result === 'object' && result !== null && !Array.isArray(result) && Object.keys(result).some(key => ['id', 'swarm', 'mode', 'suggested_start_set', 'lanes', 'selected', 'order', 'removed', 'dry_run', 'resource', 'capacity', 'cycles', 'revision', 'branch', 'heartbeat', 'swarm_watch_complete'].includes(key)) && (!('swarm_watch_complete' in result) || result.swarm_watch_complete === true)) return true;
+        // Catch private fields even in an unrecognized result before native fallback.
+        assertReceiptSafe(result);
+        return false;
+      } catch { return true; }
     },
   });
   api.registerItemFields([CAPACITY_FIELD, LANE_CAPACITY_FIELD, INTERRUPTION_FIELD, RESOURCE_REQUEST_FIELD, 'swarm_branch', 'swarm_base', 'swarm_base_ref', 'swarm_token', 'swarm_claimed_at', 'swarm_handoff', 'swarm_close_transaction', 'swarm_close_intent', 'swarm_resource_expires_at', 'swarm_preferred_agent', 'swarm_handoff_cost'].map(name => ({ name, type: 'string', optional: true })));
