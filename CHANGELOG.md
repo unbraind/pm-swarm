@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- Require pm 2026.11.23, because with older versions a command started through the SDK can wait forever ([pm-swarm-minimum-pm](https://github.com/unbraind/pm-swarm/blob/main/.agents/pm/issues/pm-swarm-minimum-pm.toon))
 - Avoid repeated privacy scans of swarm plan receipts ([pm-swarm-yj17](https://github.com/unbraind/pm-swarm/blob/main/.agents/pm/issues/pm-swarm-yj17.toon))
 
 ### Security

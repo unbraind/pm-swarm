@@ -48,7 +48,7 @@
     "test:scale": "npm run build && node --test test/scale.acceptance.ts"
   },
   "peerDependencies": {
-    "@unbrained/pm-cli": ">=2026.10.23"
+    "@unbrained/pm-cli": ">=2026.11.23"
   },
   "devDependencies": {
     "@babel/eslint-parser": "8.1.8",
