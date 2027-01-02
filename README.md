@@ -2,7 +2,7 @@
 
 pm-swarm lets teams of agents share a pm tracker, claim work by dependency and file overlap, and hand off context.
 
-Requires PM CLI/SDK 2026.10.23 or later and Node 22.18 or later. The demo also uses jq.
+Requires PM CLI/SDK 2026.11.23 or later and Node 22.18 or later. The demo also uses jq.
 
 Open a new terminal (Bash or Zsh, on Windows Git Bash or WSL) in a folder outside any pm project and any Git repository, and use it for every shell block.
 
