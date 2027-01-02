@@ -6,7 +6,7 @@ status: closed
 priority: 2
 tags[1]: compatibility
 created_at: "2027-01-02T04:55:59.936Z"
-updated_at: "2027-01-02T05:10:40.546Z"
+updated_at: "2027-01-02T05:37:42.861Z"
 closed_at: "2027-01-02T04:56:10.866Z"
 completed_at: "2027-01-02T04:56:10.866Z"
 author: claude-orchestrator
@@ -15,12 +15,13 @@ repro_steps: "Install pm-swarm@2027.1.1, the release before this change, with pm
 resolution: "package.json, manifest.json and the README name pm 2026.11.23, so an older pm refuses the package with a clear message."
 expected_result: With pm 2026.11.23 every command answers. An older pm is refused.
 actual_result: "With pm 2026.11.23 every command answered. With 2026.10.23 and 2026.11.22, a command that PmClient.run started with a cwd did not end."
-files[6]{path,scope}:
+files[7]{path,scope}:
   docs/plan-progress-validation.md,project
   docs/settings-and-quality-gates.md,project
   manifest.json,project
   package-lock.json,project
   package.json,project
   README.md,project
+  test/install.acceptance.ts,project
 close_reason: "The published package was installed next to pm 2026.11.23, and each of its commands answered when it was started through PmClient.run. With pm 2026.11.22 it still failed."
 body: ""
