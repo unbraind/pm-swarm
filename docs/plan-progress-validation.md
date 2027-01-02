@@ -9,7 +9,7 @@ parallel progress view; it neither lands branches nor introduces a second task
 tracker. Progress adds no GitHub transport and never invokes Git; the selected
 SDK storage backend owns any storage I/O.
 
-The SDK minimum/dev pin is 2026.10.23 because concurrent witness comments need
+The SDK minimum is 2026.11.23. It has been at least 2026.10.23 since this change, because concurrent witness comments need
 the released expired-mutation-lease fence and queued-writer deadline fixes.
 
 ## Public tracker experiment

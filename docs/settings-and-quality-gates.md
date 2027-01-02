@@ -7,7 +7,7 @@ snapshot read before waiting. Other sections and unknown keys inside `swarm`
 are preserved. Unknown keys are counted as skipped foreign settings and are
 never interpreted or echoed.
 
-The SDK pinned at 2026.10.23 has no extension settings-section registration API
+SDK 2026.10.23, the pin of that time, has no extension settings-section registration API
 on `ExtensionApi`. Its normalized `readSettings` projection also omits unknown
 extension sections. `swarmSettingsSection` supplies typed package metadata and
 `resolveSwarmSettings` supplies validation, but these are **not host settings
